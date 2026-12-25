@@ -10,6 +10,9 @@ inputs* as the Rust `benches/benchmarks.rs`: 34 benchmarks across 15 modules.
 - **Cyrius v2.3.0** — toolchain 6.7.18, f64.
 - **Cyrius v2.3.2** — the grid solvers only, now f32 ([ADR-0010](adr/0010-f32-grids-match-rust.md)).
   Every other row is unchanged from v2.3.0.
+- **v2.4.0** has no column. It was measured on a busy host against 2.3.2 only
+  ([changelog](../CHANGELOG.md)), so the ratios below are 2.3.x's. cyrius 6.7.24 makes most
+  rows 25–45% faster.
 
 Both on the same x86_64 Linux host. Ratios compare v2.3.0 with Rust. The speedups didn't
 come from computing something else: 172,180 compared outputs are identical between 2.2.1

@@ -105,7 +105,8 @@ had none. DWM goes from about 2.2× behind Rust to 1.15×, and FDTD from 6.4× t
 | `solve_diffusion_2d`, 200×150, 100 steps | 1,291,576 | **904,224** |
 
 What is left of those bytes is mostly the three f32 grids and the result vec, which still
-grows from empty (the roadmap's presized-vec item).
+grows from empty (the roadmap's presized-vec item, closed in 2.4.0 by
+[ADR-0013](0013-known-lengths-and-zeroed-memory.md)).
 
 ## Alternatives considered
 

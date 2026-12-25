@@ -81,7 +81,7 @@ EOF
 awk -f "$tmp/names.awk" "$bundle" | sort -u > "$tmp/goonj"
 count="$(wc -l < "$tmp/goonj" | tr -d ' ')"
 if [ "$count" -lt 500 ]; then
-    # 2.3.2 reads 853. A parser that stops seeing declarations would pass everything.
+    # 2.4.0 reads 861. A parser that stops seeing declarations would pass everything.
     echo "check-namespace: read only $count names from $bundle; the parser is broken" >&2
     exit 2
 fi

@@ -9,6 +9,7 @@
 >
 > **Note, 2.1.3.** Rule 4 applies to every comparison, and `f64_min` and `f64_max` have
 > the same hazard: see [ADR-0005](0005-hostile-input-parity-and-recorded-gaps.md).
+> Those two are safe from cyrius 6.7.21.
 
 ## Context
 

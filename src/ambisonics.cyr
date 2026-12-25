@@ -34,18 +34,6 @@ struct BFormatIr { w; x; y; z; sample_rate; }
 #derive(accessors)
 struct HoaIr { channels; order; sample_rate; }
 
-# A vec of `n` zero samples (0 == +0.0 bit pattern).
-#must_use
-fn _zeros_vec(n) {
-    var v = vec_new();
-    var i = 0;
-    while (i < n) {
-        vec_push(v, 0);
-        i = i + 1;
-    }
-    return v;
-}
-
 # ================================================================
 # B-Format (1st order) encoding
 # ================================================================
@@ -187,10 +175,10 @@ fn spherical_harmonics(order, theta, phi) {
 #must_use
 fn new_bformat_ir(num_samples, sample_rate) {
     var ir = alloc(sizeof(BFormatIr));
-    BFormatIr_set_w(ir, _zeros_vec(num_samples));
-    BFormatIr_set_x(ir, _zeros_vec(num_samples));
-    BFormatIr_set_y(ir, _zeros_vec(num_samples));
-    BFormatIr_set_z(ir, _zeros_vec(num_samples));
+    BFormatIr_set_w(ir, _vec_zeros(num_samples));
+    BFormatIr_set_x(ir, _vec_zeros(num_samples));
+    BFormatIr_set_y(ir, _vec_zeros(num_samples));
+    BFormatIr_set_z(ir, _vec_zeros(num_samples));
     BFormatIr_set_sample_rate(ir, sample_rate);
     return ir;
 }
@@ -200,10 +188,10 @@ fn new_bformat_ir(num_samples, sample_rate) {
 fn new_hoa_ir(order, num_samples, sample_rate) {
     if (order < 0) { order = 0; }   # u32 in Rust
     var num_channels = (order + 1) * (order + 1);
-    var channels = vec_new();
+    var channels = _vec_sized(num_channels);
     var i = 0;
     while (i < num_channels) {
-        vec_push(channels, _zeros_vec(num_samples));
+        vec_push(channels, _vec_zeros(num_samples));
         i = i + 1;
     }
     var ir = alloc(sizeof(HoaIr));

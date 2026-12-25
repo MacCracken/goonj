@@ -22,6 +22,11 @@ assert_eq(logging_get_level(), GOONJ_LOG_WARN, "init -> WARN threshold");
 # Verbose mode raises the threshold to TRACE.
 logging_init_verbose();
 assert_eq(logging_get_level(), GOONJ_LOG_TRACE, "verbose -> TRACE threshold");
+# The library's own names do the same.
+assert_eq(goonj_logging_init(), 0, "goonj_logging_init does not panic");
+assert_eq(logging_get_level(), GOONJ_LOG_WARN, "goonj_logging_init -> WARN threshold");
+assert_eq(goonj_logging_init_verbose(), 0, "goonj_logging_init_verbose does not panic");
+assert_eq(logging_get_level(), GOONJ_LOG_TRACE, "goonj_logging_init_verbose -> TRACE threshold");
 # Explicit level control.
 logging_set_level(GOONJ_LOG_DEBUG);
 assert_eq(logging_get_level(), GOONJ_LOG_DEBUG, "set_level -> DEBUG");

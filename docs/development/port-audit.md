@@ -47,12 +47,12 @@ Every Cyrius module matches the Rust oracle function-for-function.
 | Module            | LOC | Status | Notes |
 |-------------------|----:|--------|-------|
 | error             |  60 | ✅ | Integer codes + `goonj_is_err`/`goonj_err_name`; shared `GOONJ_EPSILON`, `F64_NEG_INF`. Rust's own tests here covered only the `Display` impl and the `Result` alias — both dropped by design (ADR-0001), so this shipped without a suite until 2.0.4 added `tests/error.tcyr`. 27 tests. |
-| propagation       | 831 | ✅ | Scalar core + Vec3 wind/temp profiles + Snell ray tracers (`refract_ray_step`, `trace_ray_atmospheric`). 44 tests green. Established the closure → fn-pointer+ctx pattern (`TraceCtx`) and tuple→struct (`RayStep`). |
+| propagation       | 831 | ✅ | Scalar core + Vec3 wind/temp profiles + Snell ray tracers (`refract_ray_step`, `trace_ray_atmospheric`). 97 tests green. Two departures from Rust since 2.4.0: a turning or reflected ray ([ADR-0011](../adr/0011-a-turning-ray-follows-the-curvature.md)) and dry air ([ADR-0012](../adr/0012-dry-air-absorbs.md)). Established the closure → fn-pointer+ctx pattern (`TraceCtx`) and tuple→struct (`RayStep`). |
 | resonance         | 194 | ✅ | Room modes, Schroeder freq, modal density. `Vec<f32>` mode lists → stdlib `vec` (f64 in 8-byte slots) + f64 insertion sort. 15 tests green. Established the dynamic-array idiom. |
 | ambisonics        | 259 | ✅ | B-format + 3rd-order HOA (real SH, ACN/SN3D). 20 tests. |
 | dark_velvet_noise | 405 | ✅ | Sparse stochastic late reverb. Self-contained **xorshift64** PRNG (C-style bit ops `^ << >> &`) — no stdlib `random` needed. 18 tests. |
 | scattering        | 165 | ✅ | Cosine-weighted hemisphere sampling. **Randoms are caller-supplied params** (`u1,u2`) — no internal RNG. orthonormal_basis tuple → struct. 211 tests (100-sample sweep). |
-| logging           |  33 | ✅ | Real **sakshi-backed** logging (not a stub): `logging_init`/`logging_init_verbose` (WARN/TRACE thresholds), `logging_set_level`, `goonj_log_{fatal..trace}`. Verbose mode for diagnosis; level gating verified via the ring buffer. 2.0.4 restored the `GOONJ_LOG` env-var control the Rust original had. 20 tests. |
+| logging           |  33 | ✅ | Real **sakshi-backed** logging (not a stub): `goonj_logging_init`/`goonj_logging_init_verbose` (WARN/TRACE thresholds; the unprefixed names are aliases), `logging_set_level`, `goonj_log_{fatal..trace}`. Verbose mode for diagnosis; level gating verified via the ring buffer. 2.0.4 restored the `GOONJ_LOG` env-var control the Rust original had. 24 tests. |
 
 ### L1 — the spine
 
@@ -82,7 +82,7 @@ was done, completing L2 (14/14).
 | udfa           | 202 | ✅ | 15 | material, propagation |
 | underwater     | 476 | ✅ | 36 | material, propagation |
 | vibroacoustics | 358 | ✅ | 25 | material, propagation |
-| bridge         | 329 | ✅ | 29 | material, propagation |
+| bridge         | 329 | ✅ | 37 | material, propagation |
 
 ### L3 — acceleration & sources
 
@@ -116,6 +116,7 @@ was done, completing L2 (14/14).
 
 **Totals: 37 / 37 done — PORT COMPLETE.** 14,630 Rust lines · **3624 parity
 assertions across 37 suites, all green** (cycc 6.5.35, pin 6.5.35, as of 2.0.4;
+3689 since 2.4.0;
 the port originally shipped 3585/36 on pin 6.3.14). `mod.rs`
 was Rust module-organization only (feature-gated `pub mod`) — nothing to port.
 

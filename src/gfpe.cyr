@@ -66,10 +66,10 @@ fn gfpe_terrain_new(ranges_m, heights_m) {
 # Flat ground at z=0 over [0, max_range].
 #must_use
 fn gfpe_terrain_flat(max_range_m) {
-    var r = vec_new();
+    var r = _vec_sized(2);
     vec_push(r, 0);
     vec_push(r, f64_max(max_range_m, 0));
-    var h = vec_new();
+    var h = _vec_sized(2);
     vec_push(h, 0);
     vec_push(h, 0);
     return gfpe_terrain_new(r, h);
@@ -360,13 +360,13 @@ fn solve_gfpe(terrain, config) {
     var k0 = f64_div(f64_mul(F64_TAU, freq), ref_speed);
 
     # Grid coordinates.
-    var heights = vec_new();
+    var heights = _vec_sized(nz);
     var i = 0;
     while (i < nz) {
         vec_push(heights, f64_mul(f64_add(f64_from(i), F64_HALF), dz));
         i = i + 1;
     }
-    var ranges = vec_new();
+    var ranges = _vec_sized(num_ranges);
     i = 0;
     while (i < num_ranges) {
         vec_push(ranges, f64_mul(f64_from(i), dr));
@@ -389,13 +389,7 @@ fn solve_gfpe(terrain, config) {
     }
 
     # Excess-attenuation grid (row-major), zero-filled, then record r=0.
-    var ea = vec_new();
-    var total = num_ranges * nz;
-    i = 0;
-    while (i < total) {
-        vec_push(ea, 0);
-        i = i + 1;
-    }
+    var ea = _vec_zeros(num_ranges * nz);
     _gfpe_record_ea(psi_re, psi_im, heights, vec_get(ranges, 0), terrain, ea, 0, nz);
 
     # Reflection coefficient at a representative grazing angle.

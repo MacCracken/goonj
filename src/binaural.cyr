@@ -171,14 +171,8 @@ fn generate_binaural_ir(source, listener, room, hrtf, config) {
     if (vec_len(pairs) != 0) { hrir_len = vec_len(HrtfPair_left(vec_get(pairs, 0))); }
 
     var buf_len = num_samples + hrir_len;
-    var out_left = vec_new();
-    var out_right = vec_new();
-    var z = 0;
-    while (z < buf_len) {
-        vec_push(out_left, 0);
-        vec_push(out_right, 0);
-        z = z + 1;
-    }
+    var out_left = _vec_zeros(buf_len);
+    var out_right = _vec_zeros(buf_len);
 
     var reflections = compute_early_reflections(source, listener, room, IrConfig_max_order(config), c);
     var nr = vec_len(reflections);

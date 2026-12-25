@@ -5,7 +5,7 @@ description = "goonj — acoustics engine (sound propagation, room simulation, i
 license = "GPL-3.0-only"
 repository = "https://github.com/MacCracken/goonj"
 language = "cyrius"
-cyrius = "6.7.18"
+cyrius = "6.7.24"
 
 [build]
 entry = "src/main.cyr"
@@ -86,13 +86,13 @@ stdlib = [
 
 # hisab — math/geometry (HVec3 and friends). goonj consumes the single
 # distlib bundle, same pattern hisab uses for its own deps. Tag is the
-# hisab release pinned to this toolchain: 3.5.0 pins exactly 6.7.18.
+# hisab release pinned to this toolchain: 3.6.0 pins exactly 6.7.24.
 #
 # sakshi (for `logging`) is a stdlib leaf above. Through hisab 3.4.1 it came
 # transitively from hisab's `[deps.sakshi]`; hisab 3.4.2 dropped that package
-# because nothing in hisab calls it, so goonj names the leaf itself. 6.7.18
-# folds sakshi 2.5.10, the same bytes as before.
+# because nothing in hisab calls it, so goonj names the leaf itself. 6.7.24
+# folds sakshi 2.7.1.
 [deps.hisab]
 git = "https://github.com/MacCracken/hisab.git"
-tag = "3.5.0"
+tag = "3.6.0"
 modules = ["dist/hisab.cyr"]

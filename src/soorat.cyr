@@ -97,7 +97,9 @@ fn soorat_mode_visualization_for_shoebox(nx, nz, length, width, speed_of_sound, 
     if (denom_i < 1) { denom_i = 1; }
     var denom = f64_from(denom_i);
 
-    var pattern = vec_new();
+    var side = grid_resolution;
+    if (side < 0) { side = 0; }
+    var pattern = _vec_sized(side * side);
     var iz = 0;
     while (iz < grid_resolution) {
         var ix = 0;

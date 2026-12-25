@@ -72,7 +72,7 @@ fn fdn_config_for_room(length, width, height, rt60, sample_rate) {
     var d6 = f64_div(f64_add(f64_add(length, width), height), f64_from(3));
     var d7 = goonj_fmax(goonj_fmax(length, width), height);
 
-    var delay_lengths = vec_new();
+    var delay_lengths = _vec_sized(8);
     vec_push(delay_lengths, _delay_samples(d0, c, sample_rate));
     vec_push(delay_lengths, _delay_samples(d1, c, sample_rate));
     vec_push(delay_lengths, _delay_samples(d2, c, sample_rate));
@@ -85,23 +85,10 @@ fn fdn_config_for_room(length, width, height, rt60, sample_rate) {
     var config = alloc(sizeof(FdnConfig));
     FdnConfig_set_num_delays(config, 8);
     FdnConfig_set_delay_lengths(config, delay_lengths);
-    FdnConfig_set_feedback_gains(config, vec_new());
+    FdnConfig_set_feedback_gains(config, _vec_sized(0));
     FdnConfig_set_sample_rate(config, sample_rate);
     FdnConfig_set_target_rt60(config, rt60);
     return config;
-}
-
-# One delay line: a vec, as Rust's is, over alloc's zeroed bytes. Rust's vec! of zeros
-# takes untouched pages from calloc, and this does the same, so a line costs address
-# space until it is used (ADR-0003). A vec_push fill cost 2.3x the memory and touched
-# all of it. The header is lib/vec.cyr's { data, len, cap }.
-#must_use
-fn _fdn_line(len) {
-    var line = alloc(24);
-    store64(line, goonj_alloc(len * 8));
-    store64(line + 8, len);
-    store64(line + 16, len);
-    return line;
 }
 
 # ================================================================
@@ -122,19 +109,21 @@ fn fdn_new(config) {
 
     # delay_lines: vec![0.0; len.max(1)] per taken delay length. A hand-built config
     # gets the same cap as a room's.
-    var delay_lines = vec_new();
+    # Each is untouched pages, so a line costs address space until it is used (ADR-0003).
+    var delay_lines = _vec_sized(take);
     var i = 0;
     while (i < take) {
         var len = vec_get(delay_lengths, i);
         if (len < 1) { len = 1; }
         if (len > FDN_MAX_DELAY_SAMPLES) { len = FDN_MAX_DELAY_SAMPLES; }
-        vec_push(delay_lines, _fdn_line(len));
+        vec_push(delay_lines, _vec_zeros(len));
         i = i + 1;
     }
 
     # feedback_gains: use config gains if it supplies >= n; else from RT60.
-    var feedback_gains = vec_new();
+    var feedback_gains = 0;
     if (vec_len(cfg_gains) >= n) {
+        feedback_gains = _vec_sized(n);
         var k = 0;
         while (k < n) {
             vec_push(feedback_gains, vec_get(cfg_gains, k));
@@ -142,6 +131,7 @@ fn fdn_new(config) {
         }
     } else {
         # gain = 10^(-3 * delay_time / RT60), delay_time = len / max(sr, 1).
+        feedback_gains = _vec_sized(take);
         var sr = sample_rate;
         if (sr < 1) { sr = 1; }
         var g = 0;
@@ -160,14 +150,8 @@ fn fdn_new(config) {
     }
 
     # write_positions = vec![0; n], scratch = vec![0.0; n].
-    var write_positions = vec_new();
-    var scratch = vec_new();
-    var p = 0;
-    while (p < n) {
-        vec_push(write_positions, 0);
-        vec_push(scratch, 0);
-        p = p + 1;
-    }
+    var write_positions = _vec_zeros(n);
+    var scratch = _vec_zeros(n);
 
     var fdn = alloc(sizeof(Fdn));
     Fdn_set_delay_lines(fdn, delay_lines);
@@ -235,8 +219,8 @@ fn fdn_process_sample(fdn, input) {
 # ================================================================
 #must_use
 fn fdn_process_buffer(fdn, input) {
-    var out = vec_new();
     var n = vec_len(input);
+    var out = _vec_sized(n);
     var i = 0;
     while (i < n) {
         vec_push(out, fdn_process_sample(fdn, vec_get(input, i)));

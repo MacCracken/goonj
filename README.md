@@ -4,17 +4,17 @@
 [AGNOS](https://github.com/MacCracken/agnosticos) ecosystem.
 
 Goonj is a **[Cyrius](https://github.com/MacCracken/cyrius) library** — the
-completed Rust → Cyrius port (**v2.3.0**) of the original ~14,630-line Rust engine
+completed Rust → Cyrius port (**v2.4.0**) of the original ~14,630-line Rust engine
 (readable at git tag `2.1.3`). It is compiled by `cycc` (toolchain
-pinned `cyrius = "6.7.18"` in `cyrius.cyml`), built on
+pinned `cyrius = "6.7.24"` in `cyrius.cyml`), built on
 [hisab](https://github.com/MacCracken/hisab) for math/geometry, and ships as a
 single distlib bundle, `dist/goonj.cyr`, for downstream Cyrius consumers.
 
 37 modules covering sound propagation, room simulation, ray/beam/image-source
 tracing, wave-based methods (DWM, FDTD, GFPE), impulse-response generation,
-diffraction, resonance, and spatialization — **3,624 parity assertions across 37
-test suites, all green** (43 suites / 3,828 assertions counting the hardening,
-integration, modal, namespace and smoke suites).
+diffraction, resonance, and spatialization — **3,689 parity assertions across 37
+test suites, all green** (44 suites / 3,969 assertions counting the hardening,
+allocation, integration, modal, namespace and smoke suites).
 
 ## Features
 
@@ -34,7 +34,7 @@ integration, modal, namespace and smoke suites).
 - **Spatialization & I/O** — ambisonics (B-format + 3rd-order HOA), binaural HRTF,
   directivity patterns, 16-bit PCM WAV export
 - **Integration APIs** — `dhvani` (IR handoff), `kiran` (occlusion), `soorat` (visualization)
-- **Diagnostics** — real sakshi-backed logging with a verbose mode (`logging_init_verbose`)
+- **Diagnostics** — real sakshi-backed logging with a verbose mode (`goonj_logging_init_verbose`)
 
 ## Quick start
 
@@ -42,7 +42,7 @@ integration, modal, namespace and smoke suites).
 cyrius deps                                  # resolve hisab and the stdlib (sakshi included) into lib/
 cyrius build examples/basic.cyr build/basic  # build the demo, then ./build/basic
 cyrius build src/main.cyr build/goonj        # build the smoke binary
-cyrius test                                  # run every suite (auto-discovers all 43)
+cyrius test                                  # run every suite (auto-discovers all 44)
 cyrius test tests/propagation.tcyr           # or just one, by path
 cyrius bench tests/dwm.bcyr                  # run a benchmark
 cyrius distlib                               # regenerate dist/goonj.cyr (the shippable bundle)
@@ -72,7 +72,7 @@ var c    = speed_of_sound(f64_from(20));   # ≈ 343.4 m/s at 20 °C
 
 ```
 goonj (Cyrius acoustics)
-  ├── hisab (math/geometry — HVec3, geo, BVH; consumed as dist/hisab.cyr, tag 3.5.0)
+  ├── hisab (math/geometry — HVec3, geo, BVH; consumed as dist/hisab.cyr, tag 3.6.0)
   └── Cyrius stdlib (math, ganita, vec, fnptr, bench, simd, sakshi for logging, …)
 ```
 
@@ -81,10 +81,12 @@ in the port.
 
 ## Consumers
 
-dhvani (impulse responses for convolution reverb), shruti (room simulation for
-mixing), kiran/joshua (game audio propagation, occlusion), aethersafha (spatial
-audio for conferencing). *None consume the Cyrius bundle yet — they await their
-own ports.*
+dhvani (impulse responses for convolution reverb), naad (FDN reverb)
+and soorat (acoustic visualization) call goonj's functions. garjan, ghurni,
+prani, svara, hoosh and vansh declare it for the libraries they build on. The live table
+is in [`state.md`](docs/development/state.md#consumers).
+
+A consumer needs cyrius ≥ 6.7.21, and ≥ 6.7.23 with hisab 3.6.0.
 
 ## Documentation
 

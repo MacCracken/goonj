@@ -42,22 +42,13 @@ fn goonj_err_name(code) {
 # ================================================================
 # Shared helpers
 # ================================================================
-# Rust's f32::min and f32::max ignore a NaN on either side. f64_min and f64_max
-# ignore one only in the first position: f64_max(1, NaN) is NaN. Anything that can
-# see NaN in the second position comes here (ADR-0002 rule 4). Without a NaN these
-# are the same bits as f64_min and f64_max.
-fn goonj_fmin(a, b) {
-    if (f64_eq(a, a) == 0) { return b; }
-    if (f64_eq(b, b) == 0) { return a; }
-    return f64_min(a, b);
-}
+# Rust's f32::min and f32::max ignore a NaN on either side. f64_min and f64_max do too
+# since cyrius 6.7.21; before it f64_max(1, NaN) was NaN, which is why these are here
+# (ADR-0002 rule 4). They keep the name for callers.
+fn goonj_fmin(a, b) { return f64_min(a, b); }
 
 # NaN-ignoring maximum. See goonj_fmin.
-fn goonj_fmax(a, b) {
-    if (f64_eq(a, a) == 0) { return b; }
-    if (f64_eq(b, b) == 0) { return a; }
-    return f64_max(a, b);
-}
+fn goonj_fmax(a, b) { return f64_max(a, b); }
 
 # End the process over a refused allocation, as Rust's alloc does (ADR-0004).
 fn goonj_alloc_refused() {
@@ -73,6 +64,39 @@ fn goonj_alloc(size) {
     var p = alloc(size);
     if (p == 0) { goonj_alloc_refused(); }
     return p;
+}
+
+# goonj_alloc with zeroed bytes. The global heap's already are, so there this writes nothing
+# and leaves untouched pages untouched (ADR-0003). Inside a scope the caller opened with
+# alloc_push they are that allocator's, which may be what an earlier step left, so they are
+# cleared (ADR-0013).
+#must_use
+fn _goonj_zalloc(size) {
+    var scoped = alloc_scope_used();
+    var p = goonj_alloc(size);
+    if (alloc_scope_used() != scoped) { memset(p, 0, size); }
+    return p;
+}
+
+# An empty vec whose buffer holds exactly n elements, for one whose length is known
+# (ADR-0013). None or fewer gives an empty vec, as a push loop over n would.
+#must_use
+fn _vec_sized(n) {
+    if (n < 0) { n = 0; }
+    var v = vec_with_capacity(n);
+    if (v == 0) { goonj_alloc_refused(); }
+    return v;
+}
+
+# A vec of n zeros. Like Rust's vec![0.0; n] it takes untouched pages, so it costs address
+# space until it is written.
+#must_use
+fn _vec_zeros(n) {
+    if (n <= 0) { return _vec_sized(0); }
+    if (n > VEC_CAP_MAX) { goonj_alloc_refused(); }
+    var v = vec_from_buf(_goonj_zalloc(n * 8), n, n);
+    if (v == 0) { goonj_alloc_refused(); }
+    return v;
 }
 
 # Shorter than this, insertion sort is faster and needs no scratch memory.
@@ -490,16 +514,16 @@ fn _row32_fill(out, k, n) {
     return 0;
 }
 
-# A zeroed f32 buffer of n elements. alloc's bytes are zero, and 0.0's bit pattern is 0.
+# A zeroed f32 buffer of n elements: 0.0's bit pattern is 0.
 #must_use
 fn _g32_zeros(n) {
-    return goonj_alloc(n * 4);
+    return _goonj_zalloc(n * 4);
 }
 
 # A vec of the n f32 elements at p, each widened to its exact f64.
 #must_use
 fn _g32_to_vec(p, n) {
-    var v = vec_new();
+    var v = _vec_sized(n);
     for (var i = 0; i < n; i = i + 1) { vec_push(v, _g32_wide(load32(p + i * 4))); }
     return v;
 }
@@ -524,7 +548,7 @@ fn _g32_gaussian_pulse(peak_step, sigma_steps, amplitude, cap) {
     }
     var inv_sigma = _g32_div(G32_ONE, _g32_max(sigma, G32_ONE));
     var neg_half = _g32_of(f64_neg(F64_HALF));
-    var signal = vec_new();
+    var signal = _vec_sized(n);
     for (var i = 0; i < n; i = i + 1) {
         var arg = _g32_mul(_g32_sub(_g32_int(i), peak), inv_sigma);
         var e = _g32_mul(_g32_mul(neg_half, arg), arg);

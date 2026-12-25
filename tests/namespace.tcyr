@@ -11,7 +11,7 @@
 #
 # The two enums below are copied verbatim from the cyrius 6.7.18 snapshot (lib/yukti.cyr,
 # yukti 2.3.18, and lib/log.cyr), and come after the bundle, as they do in a consumer.
-# Against 2.3.1's bundle, with its names, 5 of these 11 assertions fail: the next
+# Against 2.3.1's bundle, with its names, 5 of the first 11 assertions failed: the next
 # allocation is 24 bytes on, rt60 is overwritten, and verbose init reads 0.
 # scripts/check-namespace.sh is the general gate: no top-level goonj name may appear in
 # the pinned toolchain's stdlib.
@@ -35,6 +35,14 @@ enum LogLevel {
     LOG_WARN  = 3;
     LOG_ERROR = 4;
     LOG_FATAL = 5;
+}
+
+# pravash 2.0.1 defines logging_init too, for its own level and for stdout. The compiler
+# warns that this one is a duplicate, which is the state under test: it answers every call of
+# that name in the unit. goonj_logging_init does not depend on it.
+fn logging_init() {
+    sakshi_set_level(3);
+    return 77;
 }
 
 fn _n_dhvani_ir_keeps_its_88_bytes() {
@@ -89,7 +97,20 @@ fn _n_logging_keeps_sakshi_levels() {
     logging_set_level(GOONJ_LOG_WARN);
 }
 
+fn _n_logging_init_is_goonjs_own() {
+    test_group("namespace: goonj_logging_init with pravash's logging_init in the unit");
+    sakshi_set_level(0);
+    assert_eq(logging_init(), 77, "the bare name is the last definition's");
+    assert_eq(goonj_logging_init(), 0, "goonj_logging_init is goonj's");
+    assert_eq(sakshi_get_level(), 2, "and sets goonj's default, warn (2)");
+    assert_eq(goonj_logging_init_verbose(), 0, "so is goonj_logging_init_verbose");
+    assert_eq(sakshi_get_level(), 5, "and sets trace (5)");
+    assert_eq(logging_try_init(), 0, "logging_try_init reaches goonj's");
+    assert_eq(sakshi_get_level(), 2, "and sets warn (2)");
+}
+
 _n_dhvani_ir_keeps_its_88_bytes();
+_n_logging_init_is_goonjs_own();
 _n_logging_keeps_sakshi_levels();
 
 var rc = assert_summary();

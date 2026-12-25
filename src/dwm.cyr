@@ -312,6 +312,23 @@ fn _dwm_zeros(count) {
     return _g32_zeros(count);
 }
 
+# 1 if a receiver lies in the grid, else 0. DwmReceiver.ix/iy/iz were `usize` in Rust
+# (rust-old/src/dwm.rs:289-293); a negative index passed the `<` half and read outside
+# the field.
+#must_use
+fn _dwm_in_grid(rx, nx, ny, nz) {
+    var ix = DwmReceiver_ix(rx);
+    var iy = DwmReceiver_iy(rx);
+    var iz = DwmReceiver_iz(rx);
+    if (ix < 0) { return 0; }
+    if (iy < 0) { return 0; }
+    if (iz < 0) { return 0; }
+    if (ix >= nx) { return 0; }
+    if (iy >= ny) { return 0; }
+    if (iz >= nz) { return 0; }
+    return 1;
+}
+
 # A run of a wall's filter state, y[n] = b0·x + a1·prev_y, updated in place from `own`, the
 # outgoing waves into the wall. `len` f32 long, taken `cap` at a time: `kb0` and `ka1` are
 # `cap` long and filled with b0 and a1, and `ta` and `tb` are `cap` of scratch.
@@ -457,12 +474,11 @@ fn solve_dwm_3d(config, source, receivers) {
     var out_next = _dwm_zeros(n * DWM_K);
     var pressure = _dwm_zeros(n);
 
-    # One accumulator vec per receiver (out-of-range ones stay empty).
-    var receiver_signals = vec_new();
-    var ri = 0;
-    while (ri < vec_len(receivers)) {
-        vec_push(receiver_signals, vec_new());
-        ri = ri + 1;
+    # One accumulator vec per receiver: a sample a step, or empty for one out of range.
+    var nrecv = vec_len(receivers);
+    var receiver_signals = _vec_sized(nrecv);
+    for (var ri = 0; ri < nrecv; ri = ri + 1) {
+        vec_push(receiver_signals, _vec_sized(num_steps * _dwm_in_grid(vec_get(receivers, ri), nx, ny, nz)));
     }
 
     var source_signal = DwmSource_signal(source);
@@ -657,22 +673,10 @@ fn solve_dwm_3d(config, source, receivers) {
         }
 
         # Sample receivers.
-        for (var rj = 0; rj < vec_len(receivers); rj = rj + 1) {
+        for (var rj = 0; rj < nrecv; rj = rj + 1) {
             var rx = vec_get(receivers, rj);
-            # DwmReceiver.ix/iy/iz were `usize` in Rust (rust-old/src/dwm.rs:289-293);
-            # a negative index passed the `<` half and read outside the field.
-            var rix = DwmReceiver_ix(rx);
-            var riy = DwmReceiver_iy(rx);
-            var riz = DwmReceiver_iz(rx);
-            var in_range = 1;
-            if (rix < 0) { in_range = 0; }
-            if (riy < 0) { in_range = 0; }
-            if (riz < 0) { in_range = 0; }
-            if (rix >= nx) { in_range = 0; }
-            if (riy >= ny) { in_range = 0; }
-            if (riz >= nz) { in_range = 0; }
-            if (in_range == 1) {
-                var pidx = _dwm_idx(rix, riy, riz, nx, ny);
+            if (_dwm_in_grid(rx, nx, ny, nz) == 1) {
+                var pidx = _dwm_idx(DwmReceiver_ix(rx), DwmReceiver_iy(rx), DwmReceiver_iz(rx), nx, ny);
                 vec_push(vec_get(receiver_signals, rj), _g32_wide(load32(pressure + pidx * 4)));
             }
         }

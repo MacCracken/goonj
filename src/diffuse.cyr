@@ -149,7 +149,7 @@ fn _diffuse_xorshift_next_f64(rng) {
 fn fibonacci_sphere(n) {
     var golden_ratio = f64_div(f64_add(F64_ONE, f64_sqrt(f64_from(5))), F64_TWO);
     var angle_increment = f64_div(F64_TAU, golden_ratio);
-    var dirs = vec_new();
+    var dirs = _vec_sized(n);
     var i = 0;
     while (i < n) {
         var t = f64_div(f64_add(f64_from(i), F64_HALF), f64_from(n));

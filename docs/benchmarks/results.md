@@ -8,6 +8,10 @@ harness measures and prints on the `[timer floor …]` line of every run (this r
 Rust baselines and the full 34-benchmark cross-language table live in the
 **[Rust → Cyrius comparison](../benchmarks-rust-vs-cyrius.md)**.
 
+> **2.4.0 is not entered here.** It was measured on a busy host, against 2.3.2 in the same
+> rounds, so its figures compare with each other and not with these. The table is in the
+> [changelog](../../CHANGELOG.md): cyrius 6.7.24 alone makes most rows 25–45% faster.
+
 > **Numbers recorded on toolchain 6.3.14 (i.e. at v2.0.0) are not comparable to
 > these below ~10 µs.** The 6.5.19 harness measures and subtracts its clock floor
 > and auto-sizes batches; the older one wrapped a clock pair around every

@@ -2,6 +2,142 @@
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-24
+
+goonj moves to cyrius 6.7.24 and hisab 3.6.0. Atmospheric rays that turn come back down, dry
+air absorbs sound, results keep little more than their own elements, and goonj works inside a
+caller's allocator scope. **44 suites / 3969 assertions**, all green, `cyrius audit` exits 0,
+and the fuzz passes under `--poison`.
+
+⚠ **Two results change, and both depart from Rust 2.1.3.** `refract_ray_step` and
+`trace_ray_atmospheric`, for a ray that is level, turns within a step or is reflected, and
+`atmospheric_absorption` and `air_absorption_from_weather`, at a humidity of 0 (and for the
+second, below 0). Nothing else moves: of 235,400 values from 46 functions and six rooms, the
+rest are 2.3.2's, except the sign bit of 274 NaNs. None of the nine consumers calls any of the
+four (grep, 2026-12-24).
+
+⚠ **A consumer needs cyrius ≥ 6.7.21, and ≥ 6.7.23 with hisab 3.6.0.** Below 6.7.23 hisab 3.6.0
+does not compile. With 3.5.0, below 6.7.21, a program that reaches `vec_with_capacity` does not
+build; one that does not reach it builds with a warning. The floor was 6.7.2. Take hisab 3.6.0
+with it: from 6.7.21 on, hisab 3.5.0 lets a ray meet a box with a NaN corner (hisab's changelog).
+
+### Added
+
+- **`goonj_logging_init` and `goonj_logging_init_verbose`.** pravash defines `logging_init`
+  too, and in a unit with both a call reaches whichever library was included last. The new names
+  are goonj's alone. The old ones stay, as aliases, so the compiler still warns about the
+  duplicate ([issue](docs/development/issues/2026-11-15-logging-init-collides-with-pravash.md)).
+
+### Fixed
+
+- **An atmospheric ray that turned over never came back down**
+  ([issue](docs/development/issues/archived/2026-12-24-a-turning-ray-never-comes-back-down.md),
+  [ADR-0011](docs/adr/0011-a-turning-ray-follows-the-curvature.md)). It was laid flat at its
+  turning height and stayed there, and a ray launched level stayed level unless a rounding sent it
+  up. A ray 5° up from 1 m, at +0.1 °C/m, lands at x = 1003.88 m at a step of 1 m and 1003.07 m at
+  0.01 m, where the exact arc lands at 1003.07 m. 2.3.2 carried it to 2999 m, still 22.65 m up.
+- **A ray that met a layer too fast to enter flew on level inside it** (ADR-0011). Only
+  `refract_ray_step` can meet one, with a speed function that jumps. Snell's law reflects the
+  ray, and now goonj does. A ray 10° up from 1 m, in air at 343 m/s with 400 m/s above 50 m,
+  lands at x = 562.09 m at a step of 1 m, where the exact path lands at 561.46 m. In a step that
+  is level, turns or reflects, the speed function is asked twice more, for one step above and one
+  step below the new height.
+- **Dry air absorbed nothing**
+  ([issue](docs/development/issues/archived/2026-12-24-dry-air-absorbs-nothing.md),
+  [ADR-0012](docs/adr/0012-dry-air-absorbs.md)). ISO 9613-1's formula gives 1.530 dB/km at
+  1 kHz and 11.599 dB/km at 8 kHz at 20 °C. A sensor reading of 0 % or below gave
+  `air_absorption_from_weather` eight zero bands.
+- **The FDN and the FDTD and DWM solvers gave wrong results in an allocator scope.** cyrius
+  6.7.19's `alloc_push` sends every allocation to an allocator the caller chose, and a reused
+  arena does not give zeroed memory, which these took for granted. They now clear what a scope
+  gives them ([ADR-0013](docs/adr/0013-known-lengths-and-zeroed-memory.md)).
+- **`fibonacci_sphere` and `new_bformat_ir` faulted when memory ran out.** They now stop with
+  `goonj: allocation refused`, as the rest of goonj does.
+- **The comments on `TemperatureProfile` and `temperature_profile_new` had the sign the wrong
+  way round** ([issue](docs/development/issues/archived/2026-12-24-lapse-rate-comments-give-the-opposite-sign.md)).
+  A negative `lapse_rate` is air that cools with height, a positive one an inversion. The code
+  was right, and has not changed.
+
+### Changed
+
+- **`goonj_fmin` and `goonj_fmax` call the stdlib's `f64_min` and `f64_max`,** which ignore a
+  NaN on either side from cyrius 6.7.21. Same results.
+
+### Dependencies
+
+- **cyrius 6.7.18 → 6.7.24, hisab 3.5.0 → 3.6.0**, which pins the same cyrius, and with them
+  sakshi 2.5.10 → 2.7.1. The two moves alone, on 2.3.2's source, change no value of the 235,400
+  but the 274 NaN signs. `lib/` gains `alloc_scope`, `cpuid` and `mmap`, and `dist/goonj.deps`
+  still names four leaves.
+
+### Performance
+
+- **Results keep little more than their own elements**
+  ([ADR-0013](docs/adr/0013-known-lengths-and-zeroed-memory.md)). A vec whose length is known is
+  allocated once, where it grew from empty and left its old buffers behind. Bytes left by one
+  call, at 48 kHz for 1 s:
+
+  | Call | Payload | 2.3.2 | 2.4.0 |
+  |---|---:|---:|---:|
+  | `generate_ir`, no reflections | 3,072,000 | 8,392,456 | **3,076,752** |
+  | `new_hoa_ir`, third order | 6,144,000 | 16,775,728 | **6,144,560** |
+  | `generate_binaural_ir`, no reflections | 768,256 | 2,098,576 | **769,936** |
+  | `octave_band_filter` | 384,000 | 1,048,472 | **384,024** |
+  | `solve_dwm_3d`, 10×10×10, 8 receivers | 3,080,000 | 8,503,616 | **3,179,712** |
+
+- **And the suites run faster, mostly from the toolchain.** The middle column is 2.3.2's source
+  on the new pins:
+
+  | Benchmark | 2.3.2 | 2.3.2 on 6.7.24 | 2.4.0 |
+  |---|---:|---:|---:|
+  | `binaural/generate_ir_shoebox` | 324 µs | 225 µs | **53 µs** |
+  | `dvn/synthesize_2s_2khz_density` | 3.80 ms | 2.28 ms | **1.73 ms** |
+  | `impulse/energy_decay_curve` | 3.70 ms | 2.58 ms | **2.12 ms** |
+  | `impulse/generate_ir_shoebox` | 26.7 ms | 18.1 ms | **17.7 ms** |
+  | `propagation/atmospheric_ray_1000_steps` | 125 µs | 96 µs | **94 µs** |
+  | `analysis/sti` | 64.3 ms | 34.0 ms | **37.3 ms** |
+  | `ray/trace_bvh_100_walls` | 604 µs | 403 µs | **389 µs** |
+  | `solve_dwm_3d_30x25x20_50ms` | 125 ms | 100 ms | **99 ms** |
+  | `fdtd/solve_40x40_50ms` | 2.64 ms | 2.32 ms | **2.36 ms** |
+
+  Smallest of 7 to 27 interleaved rounds on one core of a busy machine, so compare the columns
+  and not the figures with other releases'. `analysis/sti` runs the same code in the last two
+  columns: in the rounds that measured it alone they were 0.5% apart. All but one row are at
+  least 10% faster than 2.3.2. `dwm/dispersion_correct_22kHz_1s` read 21% slower in its suite,
+  and level when timed alone: 14.2, 13.7 and 14.0 µs, the best over eight placements of its
+  buffer.
+
+### Tests
+
+- **New `tests/allocation.tcyr` (64).** It runs 12 groups of functions in a scope whose memory
+  is full of 0xA5 and compares the bits with an ordinary run, and holds every known-length
+  result to its byte budget. 13 fail on 2.3.2's source.
+- **`tests/propagation.tcyr`: 44 → 97.** Rays that turn over, turn up and start level, against
+  the exact arc, at two steps, and level ones at 40 temperatures. Rays that meet a layer they
+  cannot enter, from below, from above and at the critical angle, and 81 that keep cos θ / c
+  through five layers. A logarithmic profile and dry air, each against values computed apart from
+  goonj. The assertion that dry air gives 0 became one of the formula's value. 42 fail on 2.3.2's
+  source.
+- **`tests/bridge.tcyr`: 29 → 37**, the dry-air bands. 8 fail on 2.3.2's source.
+- **`tests/namespace.tcyr`: 11 → 18, `tests/logging.tcyr`: 20 → 24.** The new logging names,
+  beside a second `logging_init`. The build of the first prints one duplicate warning, for the
+  name it defines twice on purpose.
+- **`tests/hardening.tcyr`: 170 → 172.** The two refused allocations above.
+- The propagation, bridge, allocation, namespace and logging suites also pass on aarch64 under
+  qemu.
+
+### Documentation
+
+- New ADR-0011, ADR-0012 and ADR-0013. ADR-0002, ADR-0005, ADR-0007, ADR-0009 and ADR-0010
+  point to them or carry a note.
+- **Four issues are closed**, and the closed ones move to `docs/development/issues/archived/`:
+  the three fixed above, and 2.3.2's `DH_SIZE` collision.
+- **Roadmap: the output vectors are done, and leave it.** f32 on the ray paths no longer waits
+  for a vector, which hisab 3.6.0 has. Its rays, planes and BVH are still f64.
+- The README, the overview and `state.md` list the nine repositories that declare goonj. The
+  first two still said that nobody did. `cyrius fmt --check` reports a dirty file on 6.7.24, so
+  the warnings against it are gone.
+
 ## [2.3.2] - 2026-11-15
 
 The grid solvers move to f32 and give Rust 2.1.3's bits, two name collisions with other
@@ -23,7 +159,7 @@ none of the six calls one (hisab's grep, 2026-11-14).
 ### Fixed
 
 - **`generate_dhvani_ir` wrote 64 bytes past its allocation in dhvani's unit**
-  ([issue](docs/development/issues/2026-11-08-dh-size-collides-with-yukti-heap-overrun.md)).
+  ([issue](docs/development/issues/archived/2026-11-08-dh-size-collides-with-yukti-heap-overrun.md)).
   goonj's `DH_SIZE = 88` and yukti's `DH_SIZE = 24` share one namespace, and the last
   definition wins at every use. dhvani includes yukti after goonj, so each `DhvaniIr` got
   24 bytes and its eight rt60 values landed in the next allocation. Measured with the real

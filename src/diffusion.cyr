@@ -67,17 +67,6 @@ fn _diff_clamp_grid(v) {
     return v;
 }
 
-# A fresh vec of `n` zeros (f64 +0.0 shares integer 0's bit pattern).
-fn _diff_zeros(n) {
-    var v = vec_new();
-    var i = 0;
-    while (i < n) {
-        vec_push(v, 0);
-        i = i + 1;
-    }
-    return v;
-}
-
 # Solve the 2D acoustic diffusion equation on a regular grid using
 # explicit finite differences (FTCS):
 #   dw/dt = D*lap(w) - c/lambda * alpha * w + S(x,t),
@@ -105,7 +94,7 @@ fn solve_diffusion_2d(config, absorption_field, absorption_len, source_field, so
     if (f64_le(_g32_wide(mfp), 0) == 1) { bad = 1; }
     if (f64_le(_g32_wide(c), 0) == 1) { bad = 1; }
     if (bad == 1) {
-        return _diff_result_new(_diff_zeros(n), nx, ny, 0, _g32_wide(dx));
+        return _diff_result_new(_vec_zeros(n), nx, ny, 0, _g32_wide(dx));
     }
 
     # In f32 and in Rust's order (rust-old/src/diffusion.rs:83-90).

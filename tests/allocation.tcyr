@@ -1,0 +1,371 @@
+# allocation.tcyr -- what goonj asks of the allocator, and what it takes for granted.
+#
+# Two things no module suite can see:
+#   1. alloc() gives zeroed bytes from the global heap, but inside an alloc_push scope the
+#      bytes are the caller's allocator's, and an arena that was reset hands out what the
+#      last step left there. No result may depend on them.
+#   2. A vec whose length is known is allocated once, at that length.
+#
+# Run: cyrius test tests/allocation.tcyr
+#
+# Tests the SHIPPED bundle, as hardening.tcyr does.
+include "lib/hisab.cyr"
+include "lib/sakshi.cyr"
+include "dist/goonj.cyr"
+
+# ================================================================
+# An allocator that never hands out a clean byte: every block is filled with 0xA5 first.
+# ================================================================
+var JUNK_BYTES = 134217728;   # 128 MiB, touched only as far as a case allocates
+var _junk_base = 0;
+var _junk_at = 0;
+
+fn _junk_alloc(state, size) {
+    if (size <= 0) { return 0; }
+    var n = (size + 7) & (0 - 8);
+    if (_junk_at + n > JUNK_BYTES) { return 0; }
+    var p = _junk_base + _junk_at;
+    _junk_at = _junk_at + n;
+    memset(p, 0xA5, n);
+    return p;
+}
+fn _junk_realloc(state, old, old_size, new_size) {
+    var p = _junk_alloc(state, new_size);
+    if (p == 0) { return 0; }
+    var keep = old_size;
+    if (new_size < keep) { keep = new_size; }
+    if (old != 0) { memcpy(p, old, keep); }
+    return p;
+}
+fn _junk_free(state, p) { return 0; }
+fn _junk_reset(state) { _junk_at = 0; return 0; }
+
+# ================================================================
+# FNV-1a over the words of a result
+# ================================================================
+var _hash = 0;
+fn _mix(v) {
+    for (var i = 0; i < 8; i = i + 1) {
+        _hash = _hash ^ ((v >> (i * 8)) & 255);
+        _hash = _hash * 0x100000001B3;
+    }
+    return 0;
+}
+fn _mix_vec(v) {
+    _mix(vec_len(v));
+    for (var i = 0; i < vec_len(v); i = i + 1) { _mix(vec_get(v, i)); }
+    return 0;
+}
+fn _mix_words(p, n) {
+    for (var i = 0; i < n; i = i + 1) { _mix(load64(p + i * 8)); }
+    return 0;
+}
+
+fn _frac(n, d) { return f64_div(f64_from(n), f64_from(d)); }
+fn _room() { return acoustic_room_shoebox(f64_from(10), f64_from(8), f64_from(3), acoustic_material_wood()); }
+fn _src() { return hvec3_new(f64_from(5), _frac(3, 2), f64_from(4)); }
+fn _lis() { return hvec3_new(F64_TWO, F64_TWO, F64_TWO); }
+fn _cfg() { return ir_config_new(8000, 3, 200, 20, _frac(3, 10), 42); }
+# n samples of a decaying, sign-changing signal.
+fn _signal(n) {
+    var v = vec_new();
+    for (var i = 0; i < n; i = i + 1) {
+        var s = _frac(1, i + 1);
+        if ((i & 1) == 1) { s = f64_neg(s); }
+        vec_push(v, s);
+    }
+    return v;
+}
+
+# ================================================================
+# The cases: each builds its own inputs and folds its result into _hash.
+# ================================================================
+fn _case_fdn() {
+    var fdn = fdn_new(fdn_config_for_room(f64_from(10), f64_from(8), f64_from(3), F64_TWO, 8000));
+    _mix_vec(fdn_process_buffer(fdn, _signal(1500)));
+    fdn_reset(fdn);
+    _mix_vec(fdn_process_buffer(fdn, _signal(700)));
+    return 0;
+}
+fn _case_fdtd() {
+    var recv = vec_new();
+    vec_push(recv, fdtd_receiver_new(5, 6));
+    vec_push(recv, fdtd_receiver_new(0 - 1, 6));
+    var r = solve_fdtd_2d(fdtd_config_new(8000, _frac(1, 10), f64_from(343), 23, 17, _frac(1, 50)),
+      fdtd_source_gaussian_pulse(4, 4, 10, f64_from(3), F64_ONE), recv);
+    _mix_vec(vec_get(FdtdResult_receiver_signals(r), 0));
+    _mix_vec(vec_get(FdtdResult_receiver_signals(r), 1));
+    _mix_vec(FdtdResult_final_pressure(r));
+    return 0;
+}
+fn _case_dwm() {
+    var recv = vec_new();
+    vec_push(recv, dwm_receiver_new(3, 4, 2));
+    vec_push(recv, dwm_receiver_new(3, 40, 2));
+    var cfg = dwm_config_new(8000, required_dx(8000, f64_from(343)), f64_from(343), 7, 6, 5, _frac(1, 100),
+      wall_materials_uniform(acoustic_material_carpet()));
+    var r = solve_dwm_3d(cfg, dwm_source_gaussian_pulse(2, 2, 2, 6, F64_TWO, F64_ONE), recv);
+    _mix_vec(vec_get(DwmResult_receiver_signals(r), 0));
+    _mix_vec(vec_get(DwmResult_receiver_signals(r), 1));
+    _mix_vec(DwmResult_final_pressure(r));
+    var sig = _signal(200);
+    dispersion_correction_apply(dispersion_correction_new(_frac(3, 4), _frac(1, 4)), sig);
+    _mix_vec(sig);
+    return 0;
+}
+fn _case_diffusion() {
+    var ab = alloc(144 * 8);
+    var sr = alloc(144 * 8);
+    for (var i = 0; i < 144; i = i + 1) {
+        store64(ab + i * 8, _frac(1, 5));
+        store64(sr + i * 8, 0);
+    }
+    store64(sr + 40 * 8, f64_from(50));
+    var ok = diffusion_config_new(F64_ONE, _frac(1, 10000), 12, 12, f64_from(343), F64_TWO, _frac(1, 50));
+    _mix_vec(DiffusionResult_energy_density(solve_diffusion_2d(ok, ab, 144, sr, 144)));
+    var bad = diffusion_config_new(0, _frac(1, 10000), 12, 12, f64_from(343), F64_TWO, _frac(1, 50));
+    _mix_vec(DiffusionResult_energy_density(solve_diffusion_2d(bad, ab, 144, sr, 144)));
+    return 0;
+}
+fn _case_gfpe() {
+    var c = gfpe_config_new(f64_from(500), f64_from(2), f64_from(100), f64_from(30), f64_from(10), F64_ONE,
+      ground_impedance_grass(), gfpe_atmosphere_new(_frac(1, 10), f64_from(343)));
+    var r = solve_gfpe(gfpe_terrain_flat(f64_from(100)), c);
+    _mix_vec(GfpeResult_ranges_m(r));
+    _mix_vec(GfpeResult_heights_m(r));
+    _mix_vec(GfpeResult_excess_attenuation_db(r));
+    return 0;
+}
+fn _case_ir() {
+    var ir = generate_ir(_src(), _lis(), _room(), _cfg());
+    for (var b = 0; b < NUM_BANDS; b = b + 1) { _mix_vec(multiband_ir_band(ir, b)); }
+    var bb = multiband_ir_to_broadband(ir);
+    _mix_vec(ImpulseResponse_samples(bb));
+    _mix_vec(impulse_response_energy_decay_curve(bb));
+    _mix_vec(octave_band_filter(bb, f64_from(1000)));
+    _mix(sti_estimate(bb));
+    _mix_words(band_energies(ImpulseResponse_samples(bb), 8000), NUM_BANDS);
+    _mix_vec(multiband_ir_band(multiband_ir_new(8000, 0), 3));
+    var dh = generate_dhvani_ir(_src(), _lis(), _room(), _cfg());
+    for (var d = 0; d < NUM_BANDS; d = d + 1) { _mix(dhvani_ir_rt60_band(dh, d)); }
+    return 0;
+}
+fn _case_binaural() {
+    var pairs = vec_new();
+    vec_push(pairs, hrtf_pair_new(0, 0, _signal(16), _signal(16)));
+    vec_push(pairs, hrtf_pair_new(F64_ONE, 0, _signal(16), _signal(16)));
+    var r = generate_binaural_ir(_src(), _lis(), _room(), hrtf_dataset_from_pairs(pairs, 8000), _cfg());
+    _mix_vec(BinauralIr_left(r));
+    _mix_vec(BinauralIr_right(r));
+    _mix(iacc(BinauralIr_left(r), BinauralIr_right(r), 8000));
+    return 0;
+}
+fn _case_ambisonics() {
+    var bf = new_bformat_ir(64, 8000);
+    encode_bformat(F64_ONE, hvec3_unit_x(), 5, bf);
+    _mix_vec(BFormatIr_w(bf));
+    _mix_vec(BFormatIr_x(bf));
+    _mix_vec(BFormatIr_z(bf));
+    var hoa = new_hoa_ir(3, 64, 8000);
+    encode_hoa(F64_ONE, hvec3_normalize(hvec3_new(F64_ONE, F64_TWO, F64_HALF)), 7, hoa);
+    for (var c = 0; c < 16; c = c + 1) { _mix_vec(vec_get(HoaIr_channels(hoa), c)); }
+    return 0;
+}
+fn _case_dvn() {
+    var levels = vec_new();
+    vec_push(levels, 0);
+    vec_push(levels, 0);
+    vec_push(levels, F64_ONE);
+    vec_push(levels, f64_neg(f64_from(60)));
+    _mix_vec(synthesize_dvn_ir(dvn_config_new(8000, f64_from(1000), _frac(1, 4), decay_exponential(F64_ONE),
+          f64_from(3000), f64_from(500), 7)));
+    _mix_vec(synthesize_dvn_ir(dvn_config_new(8000, f64_from(1000), _frac(1, 4), decay_piecewise_db(levels),
+          f64_from(3000), f64_from(500), 7)));
+    return 0;
+}
+fn _case_rays() {
+    var room = _room();
+    var walls = RoomGeometry_walls(AcousticRoom_geometry(room));
+    var ray = multiband_ray_new(_src(), hvec3_normalize(hvec3_new(F64_ONE, F64_TWO, f64_from(3))));
+    var p = trace_ray(ray, walls, 30);
+    var q = trace_ray_bvh(ray, accelerated_room_new(room), 30);
+    _mix(ray_path_total_distance(p));
+    _mix(ray_path_total_distance(q));
+    for (var i = 0; i < vec_len(ray_path_bounces(p)); i = i + 1) {
+        _mix_words(ray_bounce_point(vec_get(ray_path_bounces(p), i)), 3);
+        _mix(ray_bounce_energy_after(vec_get(ray_path_bounces(p), i), 4));
+    }
+    var er = compute_early_reflections(_src(), _lis(), room, 3, f64_from(343));
+    for (var e = 0; e < vec_len(er); e = e + 1) {
+        _mix(early_reflection_delay_seconds(vec_get(er, e)));
+        _mix(early_reflection_amplitude_band(vec_get(er, e), 5));
+    }
+    var im = compute_image_sources_general(_src(), walls, 2);
+    for (var g = 0; g < vec_len(im); g = g + 1) { _mix(image_source_atten_band(vec_get(im, g), 2)); }
+    var drops = diffuse_rain_config_new(100, 20, F64_ONE, F64_ONE, f64_from(343), 9);
+    var rain = generate_diffuse_rain(_src(), _lis(), room, drops);
+    for (var c = 0; c < vec_len(DiffuseRainResult_contributions(rain)); c = c + 1) {
+        _mix(lrc_time(vec_get(DiffuseRainResult_contributions(rain), c)));
+        _mix(lrc_energy_band(vec_get(DiffuseRainResult_contributions(rain), c), 1));
+    }
+    var beams = generate_beam_set(_src(), 1);
+    for (var b = 0; b < vec_len(beams); b = b + 1) {
+        _mix(beam_path_total_distance(trace_beam(vec_get(beams, b), walls, 4)));
+    }
+    var air = trace_ray_atmospheric(_src(), hvec3_unit_x(), wind_profile_new(hvec3_unit_x(), F64_ONE, _frac(1, 10)),
+      temperature_profile_new(f64_from(20), _frac(1, 10)), f64_from(50), F64_ONE);
+    for (var a = 0; a < vec_len(air); a = a + 1) { _mix_words(vec_get(air, a), 3); }
+    return 0;
+}
+fn _case_surfaces() {
+    var room = _room();
+    var patches = create_patches(RoomGeometry_walls(AcousticRoom_geometry(room)), 4);
+    var energy = alloc(NUM_BANDS * 8);
+    for (var b = 0; b < NUM_BANDS; b = b + 1) { store64(energy + b * 8, F64_ONE); }
+    var rad = RadiosityResult_patches(solve_radiosity(patches, 1, energy, 10, _frac(1, 1000000)));
+    for (var i = 0; i < vec_len(rad); i = i + 1) { _mix(patch_energy_band(vec_get(rad, i), 3)); }
+    var sug = suggest_absorption_placement(room, _frac(1, 2));
+    _mix(vec_len(sug));
+    var mode = soorat_mode_visualization_for_shoebox(2, 1, f64_from(10), f64_from(8), f64_from(343), 9);
+    _mix_vec(soorat_mode_visualization_pattern(mode));
+    _mix_vec(all_axial_modes(f64_from(10), f64_from(8), f64_from(3), f64_from(200), f64_from(343)));
+    var heard = kiran_occlusion_query(kiran_occlusion_engine_new(room), _src(), _lis());
+    _mix(kiran_occlusion_result_attenuation_db(heard));
+    return 0;
+}
+fn _case_bands() {
+    _mix_words(barrier_insertion_loss_bands(_frac(1, 2), f64_from(20)), NUM_BANDS);
+    _mix_words(ocean_absorption_bands(ocean_profile_new(f64_from(10), f64_from(35), f64_from(100))), NUM_BANDS);
+    _mix_words(air_absorption_from_weather(f64_from(40), f64_from(15)), NUM_BANDS);
+    _mix_words(blend_weights(crossover_config_default()), NUM_BANDS);
+    _mix_words(directivity_gain_per_band(directivity_supercardioid(), hvec3_unit_x(), hvec3_unit_z()), NUM_BANDS);
+    var res = lorentzian_resonance_new(f64_from(500), f64_from(400), f64_from(50), F64_ONE);
+    _mix_words(metamaterial_absorption_bands(metamaterial_negative_stiffness(res, F64_ONE)), NUM_BANDS);
+    var df = compute_diffraction_filter(_frac(1, 2), F64_TWO, f64_from(20));
+    var chain = vec_new();
+    vec_push(chain, df);
+    vec_push(chain, df);
+    _mix(df_attenuation_band(chain_diffraction_filters(chain), 4));
+    var shape = _signal(3);
+    var at = vec_new();
+    var modes = vec_new();
+    for (var i = 0; i < 3; i = i + 1) { vec_push(at, hvec3_new(f64_from(i), 0, 0)); }
+    vec_push(modes, vibration_mode_new(f64_from(200), _frac(1, 100), shape));
+    var plate = modal_radiation(at, _signal(3), modes, F64_ONE, f64_from(2000), f64_from(20));
+    _mix(radiation_result_sound_power_level_db(plate));
+    return 0;
+}
+
+# One case in an ordinary run and one where every block arrives full of 0xA5.
+fn _same_bits(name, f) {
+    _hash = 0xCBF29CE484222325;
+    fncall0(f);
+    var clean = _hash;
+    _junk_at = 0;
+    var junk = allocator_new(&_junk_alloc, &_junk_realloc, &_junk_free, &_junk_reset, 0);
+    assert_eq(alloc_push(junk), 0, "the scope opens");
+    _hash = 0xCBF29CE484222325;
+    fncall0(f);
+    var used = alloc_scope_used();
+    alloc_pop();
+    assert_gt(used, 0, "the case really allocated from it");
+    assert_eq(_hash, clean, name);
+    return 0;
+}
+
+# ================================================================
+# What a result keeps. `payload` is 8 bytes an element; the rest is headers and small structs.
+# ================================================================
+fn _keeps(name, before, payload, rest) {
+    var kept = alloc_used() - before;
+    assert_gt(kept, payload - 1, "all of it is there");
+    assert_lt(kept, payload + rest, name);
+    return 0;
+}
+
+fn _budgets() {
+    test_group("a vec of known length is allocated once");
+    var n = 48000;
+    var ir = impulse_response_new(_signal(n), n, F64_ONE);
+    var still = ir_config_new(n, 0, 1, 0, F64_ONE, 42);
+    var u = alloc_used();
+    var bf = new_bformat_ir(n, n);
+    _keeps("new_bformat_ir: four channels", u, 4 * n * 8, 1024);
+    assert_eq(vec_len(BFormatIr_z(bf)), n, "of n samples");
+    u = alloc_used();
+    var edc = impulse_response_energy_decay_curve(ir);
+    _keeps("the decay curve", u, n * 8, 1024);
+    u = alloc_used();
+    var band = octave_band_filter(ir, f64_from(1000));
+    _keeps("octave_band_filter", u, n * 8, 1024);
+    u = alloc_used();
+    var multi = generate_ir(_src(), _lis(), _room(), still);
+    _keeps("generate_ir: eight bands", u, 8 * n * 8, 16384);
+    u = alloc_used();
+    var mono = multiband_ir_to_broadband(multi);
+    _keeps("multiband_ir_to_broadband", u, n * 8, 1024);
+    var pairs = vec_new();
+    vec_push(pairs, hrtf_pair_new(0, 0, _signal(16), _signal(16)));
+    var hrtf = hrtf_dataset_from_pairs(pairs, n);
+    u = alloc_used();
+    var ears = generate_binaural_ir(_src(), _lis(), _room(), hrtf, still);
+    _keeps("generate_binaural_ir: two ears", u, 2 * (n + 16) * 8, 16384);
+    u = alloc_used();
+    var dvn = synthesize_dvn_ir(dvn_config_new(n, f64_from(2000), F64_ONE, decay_exponential(F64_ONE), f64_from(8000),
+        f64_from(500), 7));
+    _keeps("synthesize_dvn_ir", u, n * 8, 1024);
+    var fdn = fdn_new(fdn_config_for_room(f64_from(10), f64_from(8), f64_from(3), F64_TWO, n));
+    u = alloc_used();
+    var tail = fdn_process_buffer(fdn, ImpulseResponse_samples(ir));
+    _keeps("fdn_process_buffer", u, n * 8, 1024);
+    u = alloc_used();
+    var mode = soorat_mode_visualization_for_shoebox(2, 1, F64_TWO, F64_TWO, f64_from(343), 100);
+    _keeps("a mode's 100 x 100 pattern", u, 10000 * 8, 1024);
+
+    # Traces fill side by side, a sample a step, so a growing one could never extend in place.
+    var recv = vec_new();
+    for (var i = 0; i < 8; i = i + 1) { vec_push(recv, fdtd_receiver_new(2 + i, 6)); }
+    vec_push(recv, fdtd_receiver_new(0 - 1, 6));
+    u = alloc_used();
+    var waves = solve_fdtd_2d(fdtd_config_new(8000, _frac(1, 10), f64_from(343), 12, 12, F64_HALF),
+      fdtd_source_gaussian_pulse(4, 4, 10, f64_from(3), F64_ONE), recv);
+    _keeps("eight traces of half a second", u, 8 * FdtdResult_time_steps(waves) * 8, 32768);
+    var traces = FdtdResult_receiver_signals(waves);
+    assert_eq(vec_len(vec_get(traces, 7)), FdtdResult_time_steps(waves), "a sample a step");
+    assert_eq(vec_len(vec_get(traces, 8)), 0, "none for a receiver off the grid");
+
+    # The caller owns the vec, and can go on pushing.
+    vec_push(edc, F64_ONE);
+    vec_push(vec_get(traces, 8), F64_ONE);
+    assert_eq(vec_get(edc, n), F64_ONE, "a full vec grows");
+    assert_eq(vec_get(vec_get(traces, 8), 0), F64_ONE, "and so does an empty one");
+
+    # A count below 1 is an empty result, never a size.
+    assert_eq(vec_len(BFormatIr_w(new_bformat_ir(0 - 5, n))), 0, "a negative sample count");
+    assert_eq(vec_len(fibonacci_sphere(0 - 1)), 0, "a negative direction count");
+    var none = soorat_mode_visualization_for_shoebox(2, 1, F64_TWO, F64_TWO, f64_from(343), 0 - 5);
+    assert_eq(vec_len(soorat_mode_visualization_pattern(none)), 0, "a negative grid resolution");
+    return 0;
+}
+
+alloc_init();
+_junk_base = alloc(JUNK_BYTES);
+
+test_group("no result depends on what the allocator hands out");
+_same_bits("fdn", &_case_fdn);
+_same_bits("fdtd", &_case_fdtd);
+_same_bits("dwm", &_case_dwm);
+_same_bits("diffusion", &_case_diffusion);
+_same_bits("gfpe", &_case_gfpe);
+_same_bits("impulse, analysis, dhvani", &_case_ir);
+_same_bits("binaural", &_case_binaural);
+_same_bits("ambisonics", &_case_ambisonics);
+_same_bits("dark velvet noise", &_case_dvn);
+_same_bits("rays, beams, images, rain", &_case_rays);
+_same_bits("radiosity, modes, occlusion", &_case_surfaces);
+_same_bits("per-band buffers", &_case_bands);
+
+_budgets();
+
+var rc = assert_summary();
+syscall(SYS_EXIT, rc);

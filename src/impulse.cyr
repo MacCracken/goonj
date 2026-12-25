@@ -145,12 +145,7 @@ fn impulse_response_new(samples, sample_rate, rt60) {
 fn impulse_response_energy_decay_curve(ir) {
     var samples = ImpulseResponse_samples(ir);
     var n = vec_len(samples);
-    var edc = vec_new();
-    var i = 0;
-    while (i < n) {
-        vec_push(edc, 0);
-        i = i + 1;
-    }
+    var edc = _vec_zeros(n);
     var cumulative = 0;
     var k = n - 1;
     while (k >= 0) {
@@ -227,11 +222,15 @@ fn multiband_ir_rt60(m) { return load64(m + MI_RT60); }
 
 # Allocate a MultibandIr with NUM_BANDS empty band vecs.
 #must_use
-fn multiband_ir_new(sample_rate, rt60) {
+fn multiband_ir_new(sample_rate, rt60) { return _multiband_ir_silent(sample_rate, rt60, 0); }
+
+# A MultibandIr of num_samples zeros in every band.
+#must_use
+fn _multiband_ir_silent(sample_rate, rt60, num_samples) {
     var m = alloc(MI_SIZE);
     var b = 0;
     while (b < NUM_BANDS) {
-        store64(m + MI_BANDS + b * 8, vec_new());
+        store64(m + MI_BANDS + b * 8, _vec_zeros(num_samples));
         b = b + 1;
     }
     store64(m + MI_RATE, sample_rate);
@@ -244,12 +243,7 @@ fn multiband_ir_new(sample_rate, rt60) {
 #must_use
 fn multiband_ir_to_broadband(m) {
     var len = vec_len(multiband_ir_band(m, 0));
-    var samples = vec_new();
-    var i = 0;
-    while (i < len) {
-        vec_push(samples, 0);
-        i = i + 1;
-    }
+    var samples = _vec_zeros(len);
     var band = 0;
     while (band < NUM_BANDS) {
         var buf = multiband_ir_band(m, band);
@@ -307,17 +301,7 @@ fn generate_ir(source, listener, room, config) {
         }
     }
 
-    var mi = multiband_ir_new(rate, 0);
-    var b = 0;
-    while (b < NUM_BANDS) {
-        var buf = multiband_ir_band(mi, b);
-        var s = 0;
-        while (s < num_samples) {
-            vec_push(buf, 0);
-            s = s + 1;
-        }
-        b = b + 1;
-    }
+    var mi = _multiband_ir_silent(rate, 0, num_samples);
 
     # Early reflections (image-source method).
     var early = compute_early_reflections(source, listener, room, IrConfig_max_order(config), c);

@@ -3,6 +3,11 @@
 **Status**: Accepted
 **Date**: 2026-11-06
 
+> **Note, 2.4.0.** From cyrius 6.7.21 the stdlib's `f64_min` and `f64_max` ignore a NaN on either
+> side, as Rust's do, so rule 2 no longer matters on goonj's pin. `goonj_fmin` and `goonj_fmax`
+> stay and call them. No result moved with it, on 118,500 values from hostile input and on `gfpe` and
+> `radiation_efficiency` with a NaN in each argument.
+
 ## Context
 
 The 2.1.3 sweep ran the Rust oracle and the port on the same 172,076 hostile cases

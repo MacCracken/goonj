@@ -22,6 +22,9 @@ fn approx(a, b, tol) {
     return 0;
 }
 
+# n / d as an f64.
+fn frac(n, d) { return f64_div(f64_from(n), f64_from(d)); }
+
 # speed_fn callbacks (signature: fn(ctx, height) -> f64; ctx ignored here).
 fn _spd_lapse(ctx, h) { return speed_of_sound(f64_add(f64_from(20), f64_mul(LAPSE_STD, h))); }
 fn _spd_343(ctx, h)   { return f64_from(343); }
@@ -72,8 +75,17 @@ assert(f64_gt(a1k, TOL_1E3), "1kHz absorption > 0.001 dB/m");
 assert(f64_lt(a1k, f64_div(f64_from(2), f64_from(100))), "1kHz absorption < 0.02 dB/m");
 # 8 kHz much higher than 1 kHz.
 assert(f64_gt(a8k, f64_mul(a1k, f64_from(5))), "8kHz >> 1kHz");
-# Guards: zero humidity / negative frequency → 0.
-assert_eq(f64_to(atmospheric_absorption(f64_from(1000), 0, f64_from(20), F64_ONE)), 0, "zero humidity -> 0");
+# Dry air absorbs: the relaxation frequencies go to 24 p and 9 p √(T₀/T), not to 0. The values
+# are ISO 9613-1's formula evaluated apart from this code, in dB/m.
+var dry1k = atmospheric_absorption(f64_from(1000), 0, f64_from(20), F64_ONE);
+var dry8k = atmospheric_absorption(f64_from(8000), 0, f64_from(20), F64_ONE);
+assert(approx(dry1k, frac(1529858, 1000000000), frac(1, 1000000000)), "dry air at 1 kHz: 1.529858 dB/km");
+assert(approx(dry8k, frac(11599402, 1000000000), frac(1, 1000000000)), "dry air at 8 kHz: 11.599402 dB/km");
+# At 0.000001 % the water vapour adds 3e-9 dB/m.
+assert(approx(dry1k, atmospheric_absorption(f64_from(1000), frac(1, 1000000), f64_from(20), F64_ONE),
+    frac(1, 100000000)), "0 % is the limit of a small humidity");
+# A humidity below 0 and a frequency below 0 do not exist → exactly 0.
+assert_eq(atmospheric_absorption(f64_from(1000), f64_neg(F64_ONE), f64_from(20), F64_ONE), 0, "humidity below 0 -> 0");
 assert_eq(f64_to(atmospheric_absorption(f64_neg(f64_from(100)), f64_from(50), f64_from(20), F64_ONE)), 0,
   "neg freq -> 0");
 
@@ -189,6 +201,302 @@ var path3 = trace_ray_atmospheric(hvec3_new(0, f64_from(10), 0), hvec3_unit_x(),
 assert_eq(vec_len(path3), 1, "zero distance -> source only");
 var path4 = trace_ray_atmospheric(hvec3_new(0, f64_from(10), 0), hvec3_zero(), wcalm, tflat, f64_from(100), F64_ONE);
 assert_eq(vec_len(path4), 1, "zero direction -> source only");
+
+# ================================================================
+test_group("a level or turning ray follows the gradient");
+# With a linear temperature profile and no wind the path is an arc of a circle, so where it
+# lands is known. x of the last point of a ray in the x-y plane; y must be the ground.
+fn _lands_at(from_height, degrees, lapse, step) {
+    var a = f64_div(f64_mul(f64_from(degrees), F64_PI), f64_from(180));
+    var still = wind_profile_new(hvec3_unit_x(), 0, 0);
+    var path = trace_ray_atmospheric(hvec3_new(0, f64_from(from_height), 0), hvec3_new(f64_cos(a), f64_sin(a), 0),
+      still, temperature_profile_new(f64_from(20), lapse), f64_from(3000), step);
+    var end = vec_get(path, vec_len(path) - 1);
+    assert(approx(HVec3_y(end), 0, TOL_1E3), "the ray comes down to the ground");
+    return HVec3_x(end);
+}
+# 5° up from 1 m at +0.1 °C/m: turns at 22.65 m, lands at x = 1003.0712 m.
+var arc = frac(10030712, 10000);
+var off_1m = f64_abs(f64_sub(_lands_at(1, 5, TOL_1E1, F64_ONE), arc));
+var off_10cm = f64_abs(f64_sub(_lands_at(1, 5, TOL_1E1, TOL_1E1), arc));
+assert(f64_lt(off_1m, F64_ONE), "within 1 m of the arc at a step of 1 m");
+assert(f64_lt(off_10cm, f64_div(off_1m, f64_from(4))), "nearer at a step of 0.1 m");
+# 10° up from 1 m at +0.2 °C/m: lands at x = 1005.2355 m.
+assert(approx(_lands_at(1, 10, frac(2, 10), F64_ONE), frac(10052355, 10000), F64_ONE),
+  "a steeper ray lands on its arc");
+# Level from 10 m at +0.1 °C/m: lands at x = 336.8085 m.
+assert(approx(_lands_at(10, 0, TOL_1E1, TOL_1E1), frac(3368085, 10000), F64_ONE),
+  "a level ray comes down in an inversion");
+
+# Height of a level ray from 10 m after `dist` metres.
+fn _level_height(lapse, dist) {
+    var path = trace_ray_atmospheric(hvec3_new(0, f64_from(10), 0), hvec3_unit_x(), wcalm,
+      temperature_profile_new(f64_from(20), lapse), f64_from(dist), F64_ONE);
+    return HVec3_y(vec_get(path, vec_len(path) - 1));
+}
+assert(f64_lt(_level_height(TOL_1E1, 100), f64_from(10)), "level, warmer above: down");
+assert(approx(_level_height(f64_neg(TOL_1E1), 1000), frac(9816, 100), F64_ONE), "level, cooler above: up to 98.16 m");
+assert_eq(_level_height(0, 1000), f64_from(10), "level, no gradient: straight on, to the bit");
+# At some temperatures 1/c · c rounds below 1 and at some it doesn't. That must not choose:
+# in the standard atmosphere the ray climbs x² · 0.003939 / 2c at every one of them.
+var straight = 0;
+var bent = 0;
+var deg = 0;
+while (deg < 40) {
+    var level_ray = trace_ray_atmospheric(hvec3_new(0, f64_from(10), 0), hvec3_unit_x(), wcalm,
+      temperature_profile_new(f64_from(deg), 0), f64_from(1000), F64_ONE);
+    var end_y = HVec3_y(vec_get(level_ray, vec_len(level_ray) - 1));
+    if (f64_eq(end_y, f64_from(10)) == 1) { straight = straight + 1; }
+    var lifted = trace_ray_atmospheric(hvec3_new(0, f64_from(10), 0), hvec3_unit_x(), wcalm,
+      temperature_profile_new(f64_from(deg), LAPSE_STD), f64_from(100), F64_ONE);
+    var climb = f64_sub(HVec3_y(vec_get(lifted, vec_len(lifted) - 1)), f64_from(10));
+    var two_c = f64_mul(F64_TWO, speed_of_sound(f64_from(deg)));
+    var arc_climb = f64_div(f64_mul(f64_from(10000), frac(3939, 1000000)), two_c);
+    if (approx(climb, arc_climb, f64_div(arc_climb, f64_from(20))) == 1) { bent = bent + 1; }
+    deg = deg + 1;
+}
+assert_eq(straight, 40, "straight on at every temperature");
+assert_eq(bent, 40, "and bent alike at every temperature");
+
+# So near level that the speed changes by about its rounding in a step. The gradient bends the
+# ray by 1.1e-5 all the same, and no rounding may pass for a layer that reflects it.
+fn _spd_temp(ctx, h) { return speed_at_height(ctx, h); }
+var tiny = 0;
+deg = 0;
+while (deg < 40) {
+    var small = frac(1, 100000000000);
+    while (f64_gt(small, frac(1, 10000000000000)) == 1) {
+        var tilt = hvec3_new(F64_ONE, small, 0);
+        var cool = refract_ray_step(hvec3_new(0, f64_from(10), 0), tilt, &_spd_temp,
+          temperature_profile_new(f64_from(deg), LAPSE_STD), F64_ONE);
+        var warm = refract_ray_step(hvec3_new(0, f64_from(10), 0), tilt, &_spd_temp,
+          temperature_profile_new(f64_from(deg), f64_neg(LAPSE_STD)), F64_ONE);
+        if (f64_gt(HVec3_y(RayStep_direction(cool)), frac(1, 100000)) == 1) { tiny = tiny + 1; }
+        if (f64_lt(HVec3_y(RayStep_direction(warm)), frac(-1, 100000)) == 1) { tiny = tiny + 1; }
+        small = f64_div(small, F64_TWO);
+    }
+    deg = deg + 1;
+}
+assert_eq(tiny, 40 * 7 * 2, "a slope of 1e-11 or less bends as a level ray does");
+
+# Downwards in cooling air the ray turns up. 1° down from 10 m at -0.1 °C/m turns at 9.1383 m.
+var a1 = f64_div(F64_PI, f64_from(180));
+var dip = trace_ray_atmospheric(hvec3_new(0, f64_from(10), 0), hvec3_new(f64_cos(a1), f64_neg(f64_sin(a1)), 0), wcalm,
+  temperature_profile_new(f64_from(20), f64_neg(TOL_1E1)), f64_from(400), F64_HALF);
+var lowest = f64_from(10);
+var di = 0;
+while (di < vec_len(dip)) {
+    lowest = f64_min(lowest, HVec3_y(vec_get(dip, di)));
+    di = di + 1;
+}
+assert(approx(lowest, frac(91383, 10000), TOL_1E2), "turns at 9.1383 m");
+assert(f64_gt(HVec3_y(vec_get(dip, vec_len(dip) - 1)), f64_from(12)), "and climbs away again");
+
+# The direction off the x-y plane keeps its heading as it turns.
+var turn = refract_ray_step(hvec3_new(0, f64_from(10), 0), hvec3_new(d06, 0, d08), &_spd_lapse, 0, F64_ONE);
+# The curvature is 0.0065 · 0.606 / 343.42 = 1.147e-5 for each metre.
+assert(approx(HVec3_y(RayStep_direction(turn)), frac(1147, 100000000), frac(1, 100000000)),
+  "a level ray bends towards the slower air");
+assert(approx(f64_div(HVec3_x(RayStep_direction(turn)), HVec3_z(RayStep_direction(turn))), f64_div(d06, d08), TOL_1E3),
+  "x and z keep their ratio");
+assert(approx(hvec3_length(RayStep_direction(turn)), F64_ONE, frac(1, 1000000000000)),
+  "and the direction its unit length");
+
+# ================================================================
+test_group("a ray meets a layer it cannot enter");
+# 343 m/s, and faster from a height on. Below the layer nothing bends a ray.
+fn _spd_layer50(ctx, h) {
+    if (f64_gt(h, f64_from(50)) == 1) { return f64_from(400); }
+    return f64_from(343);
+}
+# The first x at which a ray in the x-y plane is below the ground, and the greatest height on
+# the way there.
+var _peak = 0;
+fn _walk_down(from_height, dir, spd, step) {
+    var pos = hvec3_new(0, from_height, 0);
+    _peak = from_height;
+    var n = 0;
+    while (n < 20000) {
+        var s = refract_ray_step(pos, dir, spd, 0, step);
+        pos = RayStep_origin(s);
+        dir = RayStep_direction(s);
+        _peak = f64_max(_peak, HVec3_y(pos));
+        if (f64_lt(HVec3_y(pos), 0) == 1) { return HVec3_x(pos); }
+        n = n + 1;
+    }
+    return 0;
+}
+# 10° up from 1 m: cos 10° · 400 / 343 is 1.148, so nothing gets through. The ray meets the
+# layer at 50 m and comes down as steeply as it went up, at x = (49 + 50) / tan 10° = 561.457 m.
+var up10 = f64_div(F64_PI, f64_from(18));
+var dir10 = hvec3_new(f64_cos(up10), f64_sin(up10), 0);
+assert(approx(_walk_down(F64_ONE, dir10, &_spd_layer50, F64_ONE), frac(561457, 1000), F64_TWO),
+  "reflected at the layer, step 1 m");
+assert(f64_le(_peak, f64_from(50)), "and never inside it");
+assert(approx(_walk_down(F64_ONE, dir10, &_spd_layer50, TOL_1E1), frac(561457, 1000), frac(2, 10)),
+  "nearer at a step of 0.1 m");
+assert(f64_le(_peak, f64_from(50)), "and never inside it at 0.1 m");
+
+# The direction keeps its x and z, to the bit, and y changes its sign. 0.96 · 400 / 343 is 1.12.
+var d028 = frac(28, 100);
+var up16 = hvec3_new(frac(576, 1000), d028, frac(768, 1000));
+var off = refract_ray_step(hvec3_new(0, frac(498, 10), 0), up16, &_spd_layer50, 0, F64_ONE);
+assert_eq(HVec3_x(RayStep_direction(off)), HVec3_x(up16), "reflected: x stays");
+assert_eq(HVec3_y(RayStep_direction(off)), f64_neg(d028), "y turns round");
+assert_eq(HVec3_z(RayStep_direction(off)), HVec3_z(up16), "z stays");
+assert_eq(HVec3_y(RayStep_origin(off)), frac(498, 10), "at the height it had");
+assert(approx(HVec3_x(RayStep_origin(off)), frac(576, 1000), TOL_1E3), "one step further on");
+
+# The same from above: 400 m/s below 10 m.
+fn _spd_layer_below(ctx, h) {
+    if (f64_lt(h, f64_from(10)) == 1) { return f64_from(400); }
+    return f64_from(343);
+}
+var under = refract_ray_step(hvec3_new(0, frac(102, 10), 0), hvec3_new(frac(96, 100), f64_neg(d028), 0),
+  &_spd_layer_below, 0, F64_ONE);
+assert_eq(HVec3_y(RayStep_direction(under)), d028, "a faster layer below reflects upwards");
+
+# At the critical angle, sin = 0.8 · 428.75 / 343 = 1, the ray does not get in either.
+fn _spd_critical(ctx, h) {
+    if (f64_gt(h, f64_from(50)) == 1) { return frac(42875, 100); }
+    return f64_from(343);
+}
+var crit = refract_ray_step(hvec3_new(0, frac(498, 10), 0), hvec3_new(d08, d06, 0), &_spd_critical, 0, F64_ONE);
+assert_eq(HVec3_y(RayStep_direction(crit)), f64_neg(d06), "reflected at the critical angle");
+
+# An inversion below the layer. It takes more than half off so small a slope, and that must not
+# let the ray in.
+fn _spd_warm_layer50(ctx, h) {
+    return f64_add(_spd_layer50(ctx, h), f64_mul(frac(606, 10000), h));
+}
+var slope = frac(3, 10000);
+var flat_dir = hvec3_new(f64_sqrt(f64_sub(F64_ONE, f64_mul(slope, slope))), slope, 0);
+var skim = refract_ray_step(hvec3_new(0, frac(499999, 10000), 0), flat_dir, &_spd_warm_layer50, 0, F64_ONE);
+assert(f64_le(HVec3_y(RayStep_origin(skim)), f64_from(50)), "a nearly level ray stays below the layer too");
+assert_eq(HVec3_y(RayStep_direction(skim)), f64_neg(slope), "and is reflected");
+
+# 1° up from 49 m the ray turns at 49.87 m, below the layer, and lands on its arc at 852.658 m.
+# That the layer is within a step of it must not matter.
+var up1 = f64_div(F64_PI, f64_from(180));
+assert(approx(_walk_down(f64_from(49), hvec3_new(f64_cos(up1), f64_sin(up1), 0), &_spd_warm_layer50, F64_ONE),
+    frac(852658, 1000), f64_from(3)), "an arc that turns just below a layer");
+
+# A level ray next to a layer is not in it.
+fn _spd_inf50(ctx, h) {
+    if (f64_gt(h, f64_from(50)) == 1) { return 0x7FF0000000000000; }
+    return f64_from(343);
+}
+var near = hvec3_new(0, frac(495, 10), 0);
+assert_eq(HVec3_y(RayStep_direction(refract_ray_step(near, hvec3_unit_x(), &_spd_layer50, 0, F64_ONE))), 0,
+  "level below a faster layer: level");
+assert_eq(HVec3_y(RayStep_direction(refract_ray_step(near, hvec3_unit_x(), &_spd_inf50, 0, F64_ONE))), 0,
+  "level below an infinite speed: level");
+var above10 = refract_ray_step(hvec3_new(0, frac(105, 10), 0), hvec3_unit_x(), &_spd_layer_below, 0, F64_ONE);
+assert_eq(HVec3_y(RayStep_direction(above10)), 0, "level above a faster layer: level");
+fn _spd_slower50(ctx, h) {
+    if (f64_gt(h, f64_from(50)) == 1) { return f64_from(300); }
+    return f64_from(343);
+}
+assert_eq(HVec3_y(RayStep_direction(refract_ray_step(near, hvec3_unit_x(), &_spd_slower50, 0, F64_ONE))), 0,
+  "level below a slower layer: level");
+# Nothing enters an infinite speed.
+var wall = refract_ray_step(hvec3_new(0, f64_from(50), 0), hvec3_new(d08, d06, 0), &_spd_inf50, 0, F64_ONE);
+assert_eq(HVec3_y(RayStep_direction(wall)), f64_neg(d06), "an infinite speed reflects");
+assert_eq(HVec3_x(RayStep_direction(wall)), d08, "and x stays");
+# With an infinite speed on one side the gradient on the other decides, and between two of them
+# there is none. `ctx` is the gradient.
+fn _spd_lid(ctx, h) {
+    if (f64_gt(h, f64_from(50)) == 1) { return 0x7FF0000000000000; }
+    return f64_add(f64_from(343), f64_mul(ctx, h));
+}
+fn _spd_floor(ctx, h) {
+    if (f64_lt(h, f64_from(49)) == 1) { return 0x7FF0000000000000; }
+    return f64_add(f64_from(343), f64_mul(ctx, h));
+}
+fn _spd_slot(ctx, h) {
+    if (f64_lt(h, f64_from(49)) == 1) { return 0x7FF0000000000000; }
+    return _spd_lid(ctx, h);
+}
+var warmer = frac(606, 10000);
+var lid = refract_ray_step(near, hvec3_unit_x(), &_spd_lid, f64_neg(warmer), F64_ONE);
+assert(f64_gt(HVec3_y(RayStep_direction(lid)), 0), "infinite above, cooler with height below: up");
+var floor = refract_ray_step(near, hvec3_unit_x(), &_spd_floor, warmer, F64_ONE);
+assert(f64_lt(HVec3_y(RayStep_direction(floor)), 0), "infinite below, warmer with height above: down");
+var slot = refract_ray_step(near, hvec3_unit_x(), &_spd_slot, warmer, F64_ONE);
+assert_eq(HVec3_y(RayStep_direction(slot)), 0, "infinite on both sides: level");
+# When only one side decides, the bend can be more than a right angle. It stops at straight up or
+# down: three times the speed one step away, and an infinite one on the other side.
+fn _spd_steep_up(ctx, h) {
+    if (f64_lt(h, f64_from(49)) == 1) { return 0x7FF0000000000000; }
+    if (f64_lt(h, f64_from(50)) == 1) { return f64_from(343); }
+    return f64_from(1029);
+}
+fn _spd_steep_down(ctx, h) {
+    if (f64_lt(h, f64_from(49)) == 1) { return f64_from(1029); }
+    if (f64_lt(h, f64_from(50)) == 1) { return f64_from(343); }
+    return 0x7FF0000000000000;
+}
+var dive = RayStep_direction(refract_ray_step(near, hvec3_unit_x(), &_spd_steep_up, 0, F64_ONE));
+assert_eq(HVec3_y(dive), f64_neg(F64_ONE), "three times as fast above: straight down and no further");
+var climb = RayStep_direction(refract_ray_step(near, hvec3_unit_x(), &_spd_steep_down, 0, F64_ONE));
+assert_eq(HVec3_y(climb), F64_ONE, "three times as fast below: straight up and no further");
+# On the axis of a duct it is faster on both sides, on a crest slower. By symmetry a level ray
+# there stays level.
+fn _spd_axis50(ctx, h) {
+    return f64_add(f64_from(343), f64_mul(ctx, f64_abs(f64_sub(h, f64_from(50)))));
+}
+var axis = hvec3_new(0, f64_from(50), 0);
+assert_eq(HVec3_y(RayStep_direction(refract_ray_step(axis, hvec3_unit_x(), &_spd_axis50, warmer, F64_ONE))), 0,
+  "level on a duct's axis: level");
+assert_eq(HVec3_y(RayStep_direction(refract_ray_step(axis, hvec3_unit_x(), &_spd_axis50, f64_neg(warmer), F64_ONE))), 0,
+  "level on a crest: level");
+
+# In layers without a gradient cos θ / c is the same all along a ray, whatever it meets.
+fn _spd_stack(ctx, h) {
+    if (f64_lt(h, f64_from(10)) == 1) { return f64_from(340); }
+    if (f64_lt(h, f64_from(20)) == 1) { return f64_from(352); }
+    if (f64_lt(h, f64_from(30)) == 1) { return f64_from(331); }
+    if (f64_lt(h, f64_from(40)) == 1) { return f64_from(371); }
+    return f64_from(420);
+}
+var kept = 0;
+var angle = -40;
+while (angle <= 40) {
+    var rad = f64_div(f64_mul(f64_from(angle), F64_PI), f64_from(180));
+    var at = hvec3_new(0, f64_from(25), 0);
+    var to = hvec3_new(f64_cos(rad), f64_sin(rad), 0);
+    var ray_const = f64_div(HVec3_x(to), f64_from(331));
+    var worst = 0;
+    var k = 0;
+    while (k < 200) {
+        var hop = refract_ray_step(at, to, &_spd_stack, 0, F64_ONE);
+        at = RayStep_origin(hop);
+        to = RayStep_direction(hop);
+        var now = f64_div(HVec3_x(to), _spd_stack(0, HVec3_y(at)));
+        worst = f64_max(worst, f64_abs(f64_sub(f64_div(now, ray_const), F64_ONE)));
+        k = k + 1;
+    }
+    if (f64_lt(worst, frac(1, 1000000000000)) == 1) { kept = kept + 1; }
+    angle = angle + 1;
+}
+assert_eq(kept, 81, "cos / c is kept through layers at every angle");
+
+# ================================================================
+test_group("a speed that is not linear in height");
+# 340 + 2 ln(1 + 10 h), the usual logarithmic wind. The landing points come from integrating the
+# ray equations apart from this code, in steps of 0.005 m.
+fn _spd_log(ctx, h) {
+    return f64_add(f64_from(340), f64_mul(F64_TWO, f64_ln(f64_add(F64_ONE, f64_mul(f64_from(10), h)))));
+}
+var up5 = f64_div(F64_PI, f64_from(36));
+var dir5 = hvec3_new(f64_cos(up5), f64_sin(up5), 0);
+assert(approx(_walk_down(F64_ONE, dir5, &_spd_log, TOL_1E2), frac(60719, 1000), TOL_1E1),
+  "5° up from 1 m: lands at 60.72 m");
+# One step below 0.5 m the logarithm has no value. The gradient above decides alone.
+assert(approx(_walk_down(F64_HALF, hvec3_unit_x(), &_spd_log, TOL_1E2), frac(9266, 1000), TOL_1E1),
+  "level from 0.5 m: lands at 9.27 m");
+var gust = refract_ray_step(hvec3_new(0, F64_HALF, 0), hvec3_unit_x(), &_spd_log, 0, F64_ONE);
+assert(f64_lt(HVec3_y(RayStep_direction(gust)), 0), "level at 0.5 m, step 1 m: down");
 
 var rc = assert_summary();
 syscall(60, rc);

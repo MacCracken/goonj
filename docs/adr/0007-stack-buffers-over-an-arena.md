@@ -70,7 +70,9 @@ keeps goes on the heap.**
     (Closed in 2.3.2 by [ADR-0009](0009-bvh-query-scratch-through-hisabs-scope.md),
     through hisab 3.4.2's allocation scope.)
   - Output vectors are filled by `vec_push` from empty, which is doubling garbage. A
-    presized vec needs a stdlib API.
+    presized vec needs a stdlib API. (Closed in 2.4.0 by
+    [ADR-0013](0013-known-lengths-and-zeroed-memory.md), through cyrius 6.7.21's
+    `vec_with_capacity`.)
 
 ## Alternatives considered
 

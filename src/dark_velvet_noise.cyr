@@ -203,12 +203,7 @@ fn synthesize_dvn_ir(config) {
     if (num_samples > MAX_IR_SAMPLES) { num_samples = MAX_IR_SAMPLES; }
     if (num_samples == 0) { return vec_new(); }
 
-    var out = vec_new();
-    var z = 0;
-    while (z < num_samples) {
-        vec_push(out, 0);
-        z = z + 1;
-    }
+    var out = _vec_zeros(num_samples);
 
     # Cell size in samples; saturate at one pulse per sample.
     var td = f64_max(f64_div(f64_from(sample_rate), pulse_density_hz), F64_ONE);

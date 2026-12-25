@@ -1,8 +1,7 @@
 # logging.cyr -- diagnostic logging, backed by sakshi.
 #
 # Ports rust-old/src/logging.rs (which set up a `tracing_subscriber`). The
-# Cyrius port routes logging through the sakshi dependency (lib/sakshi.cyr,
-# pulled transitively via hisab) so goonj can emit error-locating diagnostics
+# Cyrius port routes logging through sakshi (lib/sakshi.cyr, a stdlib leaf) so goonj can emit error-locating diagnostics
 # when the library is in use, with a **verbose mode** for deeper diagnosis.
 #
 # Levels mirror sakshi's SK_* (0 = fatal … 5 = trace); the runtime threshold
@@ -46,7 +45,7 @@ fn _logging_level_from_name(s) {
 # The port originally hardcoded WARN and exposed logging_init_verbose() instead,
 # which silently dropped the env-var control; this restores it. An unset or
 # unrecognised value falls back to WARN, matching the Rust unwrap_or_else.
-fn logging_init() {
+fn goonj_logging_init() {
     sakshi_set_output(SK_OUT_STDERR);
     var level = GOONJ_LOG_WARN;
     var env = getenv("GOONJ_LOG");
@@ -59,15 +58,22 @@ fn logging_init() {
 }
 
 # Verbose init: TRACE threshold to stderr — emit everything, for diagnosis.
-fn logging_init_verbose() {
+fn goonj_logging_init_verbose() {
     sakshi_set_output(SK_OUT_STDERR);
     sakshi_set_level(GOONJ_LOG_TRACE);
     return 0;
 }
 
-# Try-init parity shim: same as logging_init; the sakshi model never fails.
+# The names from before 2.4.0. A flat namespace has room for one logging_init, and pravash
+# defines one too: with both libraries in a unit the last definition serves every call of
+# that name. Nothing in goonj calls these two. New code uses the goonj_ names.
+fn logging_init() { return goonj_logging_init(); }
+# See logging_init.
+fn logging_init_verbose() { return goonj_logging_init_verbose(); }
+
+# Try-init parity shim: same as goonj_logging_init; the sakshi model never fails.
 fn logging_try_init() {
-    return logging_init();
+    return goonj_logging_init();
 }
 
 # Set / get the runtime log threshold (GOONJ_LOG_FATAL … GOONJ_LOG_TRACE).

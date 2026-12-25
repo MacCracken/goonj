@@ -70,11 +70,24 @@ test_group("air_absorption_from_weather");
 # Higher bands absorb more than lower bands.
 var coeffs = air_absorption_from_weather(f64_from(50), f64_from(20));
 assert(f64_gt(load64(coeffs + 7 * 8), load64(coeffs + 0 * 8)), "high band > low band");
-# Zero humidity → all bands non-negative (here zero).
+# Dry air absorbs in every band, by ISO 9613-1's formula: 63 Hz to 8 kHz at 20 °C, in µdB/m. A
+# reading below 0 is held to 0.
+var dry = vec_new();
+vec_push(dry, 1207);
+vec_push(dry, 1327);
+vec_push(dry, 1369);
+vec_push(dry, 1408);
+vec_push(dry, 1530);
+vec_push(dry, 2010);
+vec_push(dry, 3928);
+vec_push(dry, 11599);
 var coeffs0 = air_absorption_from_weather(0, f64_from(20));
+var coeffs_neg = air_absorption_from_weather(f64_neg(f64_from(5)), f64_from(20));
 var bi = 0;
 while (bi < NUM_BANDS) {
-    assert(f64_ge(load64(coeffs0 + bi * 8), 0), "band coeff >= 0");
+    var udb = f64_mul(load64(coeffs0 + bi * 8), f64_from(1000000));
+    assert(approx(udb, f64_from(vec_get(dry, bi)), half()), "dry air absorbs in this band");
+    assert_eq(load64(coeffs_neg + bi * 8), load64(coeffs0 + bi * 8), "a humidity below 0 reads as 0");
     bi = bi + 1;
 }
 

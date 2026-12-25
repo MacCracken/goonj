@@ -330,13 +330,7 @@ fn octave_band_filter(ir, centre_freq) {
     var a0 = f64_add(f64_add(f64_add(F64_ONE, f64_mul(sqrt2, bw)), f64_mul(bw, bw)),
       f64_mul(ww, f64_add(F64_TWO, f64_mul(sqrt2, bw))));
     if (f64_lt(f64_abs(a0), GOONJ_EPSILON) == 1) {
-        var zeros = vec_new();
-        var zi = 0;
-        while (zi < n) {
-            vec_push(zeros, 0);
-            zi = zi + 1;
-        }
-        return zeros;
+        return _vec_zeros(n);
     }
     var inv_a0 = f64_div(F64_ONE, a0);
 
@@ -362,12 +356,7 @@ fn octave_band_filter(ir, centre_freq) {
       f64_add(f64_add(f64_sub(F64_ONE, f64_mul(sqrt2, bw)), f64_mul(bw, bw)),
         f64_mul(ww, f64_sub(F64_TWO, f64_mul(sqrt2, bw)))), inv_a0);
 
-    var out = vec_new();
-    var oi = 0;
-    while (oi < n) {
-        vec_push(out, 0);
-        oi = oi + 1;
-    }
+    var out = _vec_zeros(n);
     var x1 = 0;
     var x2 = 0;
     var x3 = 0;

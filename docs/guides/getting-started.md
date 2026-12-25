@@ -11,8 +11,8 @@ cyrius bench tests/dwm.bcyr              # run a benchmark
 cyrius distlib                           # regenerate dist/goonj.cyr (the bundle)
 ```
 
-Bare `cyrius test` auto-discovers and runs every suite (43 suites / 3,828
-assertions; the per-module parity subset is 37 suites / 3,624). Pass an explicit
+Bare `cyrius test` auto-discovers and runs every suite (44 suites / 3,969
+assertions; the per-module parity subset is 37 suites / 3,689). Pass an explicit
 `tests/<module>.tcyr` path to run just one — that is the faster loop while
 working on a single module.
 
@@ -38,9 +38,8 @@ working on a single module.
    `git show 2.1.3:rust-old/src/<module>.rs`.
 3. Add/extend `tests/<module>.tcyr` (ported from the Rust `#[test]` blocks) and
    run `cyrius test tests/<module>.tcyr` — it must print `N passed, 0 failed`.
-4. Formatting canonical (`diff <(cyrfmt src/x.cyr) src/x.cyr` — **not**
-   `cyrius fmt <file>`, which rewrites in place, and **not** `--check`, which
-   passes dirty files) + `cyrius lint` clean; if you touched a bundled module,
+4. Formatting canonical (`cyrius fmt <file> --check`; without the flag it rewrites
+   the file in place) + `cyrius lint` clean; if you touched a bundled module,
    `cyrius distlib` and confirm the bundle stays collision-free.
 5. Bump `VERSION` + add a CHANGELOG entry before tagging (the maintainer tags).
 

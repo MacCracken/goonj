@@ -6,8 +6,8 @@ carry no `include` lines; stdlib + hisab resolve from `cyrius.cyml`. All 37
 concatenate — in the dependency order below — into `dist/goonj.cyr` via
 `cyrius distlib`. There are **no Cargo-style feature flags**; every module ships
 in the bundle, and consumers pull the single file. `cyrius distlib` also emits
-`dist/goonj.deps`, a sidecar naming the 13 stdlib leaves the bundle needs in
-scope; downstream `cyrius deps` reads it, so it ships with the bundle. Both
+`dist/goonj.deps`, a sidecar naming the four stdlib leaves the bundle needs in
+scope beyond hisab's; downstream `cyrius deps` reads it, so it ships with the bundle. Both
 files are tracked — a consumer that has to hand-declare those leaves gets no
 error when it under-declares.
 
@@ -65,6 +65,6 @@ No Rust dependencies (serde/thiserror/tracing/criterion dropped in the port).
 
 ## Consumers
 
-dhvani (impulse responses for convolution reverb), shruti (room simulation for
-mixing), kiran/joshua (game audio propagation, occlusion), aethersafha (spatial
-audio for conferencing). None consume the Cyrius bundle yet.
+dhvani (impulse responses for convolution reverb), naad (FDN reverb) and soorat (acoustic
+visualization) call goonj's functions. The full table is in
+[`state.md`](../development/state.md#consumers).

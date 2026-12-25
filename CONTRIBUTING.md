@@ -10,8 +10,8 @@ toolchain. The original Rust source stays readable at tag `2.1.3`, as the parity
 2. Create a feature branch
 3. Make changes following the development process in CLAUDE.md
 4. `cyrius deps` to resolve dependencies, then run the affected suites:
-   `cyrius test` (auto-discovers all 42 suites) or `cyrius test tests/<suite>.tcyr`
-   for one. 37 per-module parity suites / 3,624 assertions, all green.
+   `cyrius test` (auto-discovers all 44 suites) or `cyrius test tests/<suite>.tcyr`
+   for one. 37 per-module parity suites / 3,689 assertions, all green.
    Security-relevant changes should also keep
    `cyrius test tests/hardening.tcyr` green — it pins the 2.0.2 P-1 fixes
    (negative indices, overflow caps, NaN validation) against the shipped bundle.
@@ -23,12 +23,9 @@ toolchain. The original Rust source stays readable at tag `2.1.3`, as the parity
 ## Code style
 
 - Format: the tree must match `cyrfmt` canonical output. Check one file with
-  `diff <(cyrfmt src/x.cyr) src/x.cyr` — `cyrfmt` prints the canonical form to
-  stdout and never modifies the file. **Do not** use `cyrius fmt <file>` to
-  inspect: on 6.5.x it prints nothing and rewrites the file *in place*. **Do
-  not** trust `cyrius fmt --check` or `--dry` either: both report a
-  non-canonical file as clean, so neither can gate. The project-wide gate is
-  `cyrius audit`, whose fmt section does list drifted files.
+  `cyrius fmt <file> --check`, which exits 1 and names the first differing line.
+  `cyrius fmt <file>` without the flag rewrites the file *in place*. The
+  project-wide gate is `cyrius audit`, whose fmt section lists drifted files.
 - Lint: `cyrius lint <file.cyr>` — 0 warnings, 0 untracked deferrals; no line >120 chars
 - `#must_use` on pure functions; `#derive(accessors)` for struct field accessors
 - Integer error codes (see `src/error.cyr`) — no exceptions/panics

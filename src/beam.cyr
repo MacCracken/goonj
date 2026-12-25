@@ -295,7 +295,7 @@ fn generate_beam_set(source, subdivisions) {
     var half_angle = f64_div(F64_PI, f64_sqrt(f64_from(n)));
 
     var dirs = fibonacci_sphere(n);
-    var beams = vec_new();
+    var beams = _vec_sized(n);
     var i = 0;
     while (i < n) {
         vec_push(beams, acoustic_beam_new(source, vec_get(dirs, i), half_angle));

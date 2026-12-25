@@ -131,6 +131,17 @@ fn fdtd_empty_result() {
     return r;
 }
 
+# 1 if a receiver lies in the grid, else 0. FdtdReceiver.ix/iy were `usize` in Rust
+# (rust-old/src/fdtd.rs:112-114).
+#must_use
+fn _fdtd_in_grid(rx, nx, ny) {
+    if (FdtdReceiver_ix(rx) < 0) { return 0; }
+    if (FdtdReceiver_iy(rx) < 0) { return 0; }
+    if (FdtdReceiver_ix(rx) >= nx) { return 0; }
+    if (FdtdReceiver_iy(rx) >= ny) { return 0; }
+    return 1;
+}
+
 # ================================================================
 # solve_fdtd_2d -- solve the 2D acoustic wave equation on a rigid box.
 # `receivers` is a vec of FdtdReceiver pointers. Returns an empty result
@@ -233,12 +244,12 @@ fn solve_fdtd_2d(config, source, receivers) {
     var siglen = vec_len(source_signal);
     var sidx = source_iy * nx + source_ix;
 
-    # One inner trace vec per receiver (empty for out-of-range receivers).
-    var receiver_signals = vec_new();
+    # One inner trace vec per receiver: a sample a step, or empty for one out of range.
     var nrecv = vec_len(receivers);
+    var receiver_signals = _vec_sized(nrecv);
     var ri = 0;
     while (ri < nrecv) {
-        vec_push(receiver_signals, vec_new());
+        vec_push(receiver_signals, _vec_sized(num_steps * _fdtd_in_grid(vec_get(receivers, ri), nx, ny)));
         ri = ri + 1;
     }
 
@@ -321,18 +332,10 @@ fn solve_fdtd_2d(config, source, receivers) {
         var rj = 0;
         while (rj < nrecv) {
             var rx = vec_get(receivers, rj);
-            var rxix = FdtdReceiver_ix(rx);
-            var rxiy = FdtdReceiver_iy(rx);
-            # FdtdReceiver.ix/iy were `usize` in Rust (rust-old/src/fdtd.rs:112-114).
             # An out-of-grid receiver keeps its empty trace, as in the oracle.
-            var inrange = 1;
-            if (rxix < 0) { inrange = 0; }
-            if (rxiy < 0) { inrange = 0; }
-            if (rxix >= nx) { inrange = 0; }
-            if (rxiy >= ny) { inrange = 0; }
-            if (inrange == 1) {
+            if (_fdtd_in_grid(rx, nx, ny) == 1) {
                 var trace = vec_get(receiver_signals, rj);
-                vec_push(trace, _g32_wide(load32(p_next + (rxiy * nx + rxix) * 4)));
+                vec_push(trace, _g32_wide(load32(p_next + (FdtdReceiver_iy(rx) * nx + FdtdReceiver_ix(rx)) * 4)));
             }
             rj = rj + 1;
         }

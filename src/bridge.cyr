@@ -62,7 +62,8 @@ fn effective_speed_of_sound(temperature_celsius, wind_component_ms) {
 
 # Humidity (%) + temperature (°C) → per-band air absorption (dB/m) at the 8
 # standard octave-band centre frequencies (ISO 9613-1). Returns a pointer
-# to an 8×f64 buffer; caller reads load64(buf + band*8).
+# to an 8×f64 buffer; caller reads load64(buf + band*8). The humidity is held to 0–100, and
+# dry air, 0 or below, still absorbs (ADR-0012).
 #must_use
 fn air_absorption_from_weather(humidity_percent, temperature_celsius) {
     var h = f64_clamp(humidity_percent, 0, f64_from(100));

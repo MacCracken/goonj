@@ -60,7 +60,8 @@ for the length of the query.**
   results independent of a caller's scope would mean setting scope 0 at every public entry
   point. No consumer sets a scope today.
 - **Neutral** — The other ADR-0007 leftover is unchanged. Output vectors still grow from
-  empty by doubling, and that needs a presized vec from the stdlib.
+  empty by doubling, and that needs a presized vec from the stdlib. (Closed in 2.4.0 by
+  [ADR-0013](0013-known-lengths-and-zeroed-memory.md).)
 
 ## Alternatives considered
 

@@ -204,9 +204,9 @@ fn _radiosity_result(patches, iterations, converged) {
     # Rust returns `patches.to_vec()` at every return site — a snapshot taken at
     # return. Storing the caller's vec pointer instead made the result ALIAS the
     # live patches, so a second solve retroactively rewrote the first result.
-    var snapshot = vec_new();
-    var i = 0;
     var n = vec_len(patches);
+    var snapshot = _vec_sized(n);
+    var i = 0;
     while (i < n) {
         vec_push(snapshot, _patch_clone(vec_get(patches, i)));
         i = i + 1;

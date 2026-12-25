@@ -15,21 +15,20 @@
 in f32, where they give Rust's bits ([ADR-0010](../adr/0010-f32-grids-match-rust.md)).
 What is left is the ray paths.
 
-- **f32 on the ray paths.** **Gate: hisab's `HVec3` is f64-only** (still so at 3.5.0), so
-  this needs hisab to move first. `scripts/rust-parity/` checks the grids against `rust-old`
-  at tag 2.1.3, and would need ray cases added.
+- **f32 on the ray paths.** hisab 3.6.0, on goonj's pin, has an f32 vector (`HVec3f` and
+  its `hvec3f_*` functions), which this item waited for. Its rays, planes, boxes and BVH are
+  still f64, so the wall and tree tests would need f32 forms in hisab, or stay f64 behind a
+  conversion. It moves the result of every ray, so it comes after ray cases in
+  `scripts/rust-parity/`, which today checks only the grids against `rust-old` at tag 2.1.3.
 
 ## 2.x.x — Unscheduled
 
-### Remaining allocation
+### The unprefixed logging names
 
-2.2.1 removed goonj's own temporaries
-([ADR-0007](../adr/0007-stack-buffers-over-an-arena.md)), and 2.3.2 the BVH query's
-([ADR-0009](../adr/0009-bvh-query-scratch-through-hisabs-scope.md)). What is left
-belongs to another project:
-
-- **Output vectors:** an IR band is filled by `vec_push` from empty, which leaves doubling
-  garbage. **Gate: a stdlib presized vec.**
+`logging_init` and `logging_init_verbose` are aliases of the `goonj_` names since 2.4.0.
+Dropping them needs a major version. pravash defines a `logging_init` of its own, so until
+then a unit with both gets a duplicate warning
+([issue](issues/2026-11-15-logging-init-collides-with-pravash.md)).
 
 ### New acoustics features
 
