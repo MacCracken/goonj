@@ -69,7 +69,7 @@ was done, completing L2 (14/14).
 
 | Module         | LOC | Status | Tests | Deps |
 |----------------|----:|--------|------:|------|
-| room           | 320 | ✅ | 10 | material |
+| room           | 320 | ✅ | 10 | material. Departs from Rust since 2.4.1: a closed room has the volume that its walls enclose (ADR-0014) |
 | hybrid         | 138 | ✅ | 20 | material |
 | directivity    | 251 | ✅ | 19 | material |
 | metamaterial   | 520 | ✅ | 51 | error, material |

@@ -11,7 +11,7 @@
 #
 # Requires (from the build/test unit): stdlib math/ganita (f64_*, F64_ONE,
 # F64_HALF, F64_LN10), impulse.cyr (sabine_rt60), portal.cyr (portal_area),
-# propagation.cyr (speed_of_sound), room.cyr (room_geometry_volume_shoebox,
+# propagation.cyr (speed_of_sound), room.cyr (room_geometry_volume,
 # room_geometry_total_absorption, AcousticRoom_geometry,
 # AcousticRoom_temperature_celsius). alloc_init() must have run.
 
@@ -60,8 +60,8 @@ fn coupled_room_decay(coupled) {
 
     var geom_a = AcousticRoom_geometry(room_a);
     var geom_b = AcousticRoom_geometry(room_b);
-    var vol_a = room_geometry_volume_shoebox(geom_a);
-    var vol_b = room_geometry_volume_shoebox(geom_b);
+    var vol_a = room_geometry_volume(geom_a);
+    var vol_b = room_geometry_volume(geom_b);
     var abs_a = room_geometry_total_absorption(geom_a);
     var abs_b = room_geometry_total_absorption(geom_b);
 

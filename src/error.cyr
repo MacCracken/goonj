@@ -99,6 +99,20 @@ fn _vec_zeros(n) {
     return v;
 }
 
+# _vec_zeros from the Allocator `al`: 0 when it refuses, with nothing kept (ADR-0015). What `al`
+# hands out may have been used before, so the zeros are always written.
+#must_use
+fn _vec_zeros_a(al, n) {
+    if (n <= 0) { return vec_with_capacity_a(al, 0); }
+    if (n > VEC_CAP_MAX) { return 0; }
+    var buf = alloc_via(al, n * 8);
+    if (buf == 0) { return 0; }
+    memset(buf, 0, n * 8);
+    var v = vec_from_buf_a(al, buf, n, n);
+    if (v == 0) { free_via(al, buf); }
+    return v;
+}
+
 # Shorter than this, insertion sort is faster and needs no scratch memory.
 var GOONJ_SORT_INSERTION_MAX = 32;
 

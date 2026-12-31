@@ -4,7 +4,7 @@
 [AGNOS](https://github.com/MacCracken/agnosticos) ecosystem.
 
 Goonj is a **[Cyrius](https://github.com/MacCracken/cyrius) library** — the
-completed Rust → Cyrius port (**v2.4.0**) of the original ~14,630-line Rust engine
+completed Rust → Cyrius port (**v2.4.1**) of the original ~14,630-line Rust engine
 (readable at git tag `2.1.3`). It is compiled by `cycc` (toolchain
 pinned `cyrius = "6.7.24"` in `cyrius.cyml`), built on
 [hisab](https://github.com/MacCracken/hisab) for math/geometry, and ships as a
@@ -13,15 +13,16 @@ single distlib bundle, `dist/goonj.cyr`, for downstream Cyrius consumers.
 37 modules covering sound propagation, room simulation, ray/beam/image-source
 tracing, wave-based methods (DWM, FDTD, GFPE), impulse-response generation,
 diffraction, resonance, and spatialization — **3,689 parity assertions across 37
-test suites, all green** (44 suites / 3,969 assertions counting the hardening,
-allocation, integration, modal, namespace and smoke suites).
+test suites, all green** (46 suites / 4,131 assertions counting the hardening,
+allocation, refusal, room-volume, integration, modal, namespace and smoke suites).
 
 ## Features
 
 - **Propagation** — speed of sound, inverse-square law, ISO 9613-1 atmospheric
   absorption, Doppler shift, Snell-law atmospheric ray tracing, Miki ground reflection
-- **Room & materials** — shoebox geometry, walls, BVH acceleration; frequency-dependent
-  absorption/scattering (7 presets), wall transmission loss, JCAL porous model, metamaterials
+- **Room & materials** — shoebox geometry, walls, the volume of any closed room, BVH acceleration;
+  frequency-dependent absorption/scattering (7 presets), wall transmission loss, JCAL porous model,
+  metamaterials
 - **Geometric acoustics** — ray tracing (single/multiband, BVH), image-source early
   reflections, radiosity, beam tracing, diffuse-rain late reverb, scattering
 - **Wave-based** — 3D Digital Waveguide Mesh (DWM), 2D FDTD modal solver, GFPE outdoor
@@ -42,7 +43,7 @@ allocation, integration, modal, namespace and smoke suites).
 cyrius deps                                  # resolve hisab and the stdlib (sakshi included) into lib/
 cyrius build examples/basic.cyr build/basic  # build the demo, then ./build/basic
 cyrius build src/main.cyr build/goonj        # build the smoke binary
-cyrius test                                  # run every suite (auto-discovers all 44)
+cyrius test                                  # run every suite (auto-discovers all 46)
 cyrius test tests/propagation.tcyr           # or just one, by path
 cyrius bench tests/dwm.bcyr                  # run a benchmark
 cyrius distlib                               # regenerate dist/goonj.cyr (the shippable bundle)
@@ -64,7 +65,7 @@ Cyrius has a flat, f64 API (no `use`/methods). A room + RT60, for example:
 
 ```
 var geom = room_geometry_shoebox(f64_from(10), f64_from(8), f64_from(3), acoustic_material_concrete());
-var rt60 = sabine_rt60(room_geometry_volume_shoebox(geom), room_geometry_total_absorption(geom));
+var rt60 = sabine_rt60(room_geometry_volume(geom), room_geometry_total_absorption(geom));
 var c    = speed_of_sound(f64_from(20));   # ≈ 343.4 m/s at 20 °C
 ```
 

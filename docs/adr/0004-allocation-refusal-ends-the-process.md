@@ -3,6 +3,10 @@
 **Status**: Accepted
 **Date**: 2026-11-06
 
+> **Note, 2.4.1.** The decision stands for every constructor it was made for. What a game builds while
+> it runs has a second one that takes an `Allocator` and answers 0 when it refuses
+> ([ADR-0015](0015-constructors-that-answer-a-refusal.md)).
+
 ## Context
 
 goonj never checked `alloc`. Since hisab 3.4.0, hisab's `hvec3_*`, `geo_*` and

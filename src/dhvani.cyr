@@ -14,7 +14,7 @@
 #
 # Requires (from the build/test unit): material.cyr (NUM_BANDS,
 # am_absorption_band), room.cyr (AcousticRoom_geometry, RoomGeometry_walls,
-# Wall_material, wall_area, room_geometry_volume_shoebox), impulse.cyr
+# Wall_material, wall_area, room_geometry_volume), impulse.cyr
 # (generate_ir, multiband_ir_to_broadband, sabine_rt60, ImpulseResponse_*),
 # stdlib math/ganita + vec + hisab. alloc_init() must have run.
 
@@ -76,7 +76,7 @@ fn generate_dhvani_ir(source, listener, room, config) {
     var multiband = generate_ir(source, listener, room, config);
     var broadband = multiband_ir_to_broadband(multiband);
     var geom = AcousticRoom_geometry(room);
-    var volume = room_geometry_volume_shoebox(geom);
+    var volume = room_geometry_volume(geom);
 
     var d = alloc(DHVANI_IR_SIZE);
     store64(d + DHVANI_IR_IR, broadband);

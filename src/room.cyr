@@ -16,6 +16,10 @@
 
 # Non-integer / sentinel f64 bit patterns (decimal in comments).
 var ROOM_PAD     = 0x3F50624DD2F1A9FC;   # 0.001  AABB pad (avoid zero-thickness slabs)
+var ROOM_WELD    = 0x3EB0C6F7A0B5ED8D;   # 1e-6   corners this close, of the longest side, are one
+var ROOM_F32_ULP = 0x3E90000000000000;   # 2^-22  and the same of the farthest coordinate: 2 ulp of an f32
+var ROOM_COARSE  = 0x3F50624DD2F1A9FC;   # 0.001  but never more of the longest side than this
+var ROOM_FILLED  = 0x3FEFFFFFFF768FA1;   # 1 - 1e-9  a room with this share of its box is the box
 var ROOM_POS_INF = 0x7FF0000000000000;   # +inf
 var ROOM_NEG_INF = 0xFFF0000000000000;   # -inf
 
@@ -48,6 +52,38 @@ fn wall_new(vertices, material, normal) {
     Wall_set_material(w, material);
     Wall_set_normal(w, normal);
     return w;
+}
+
+# wall_new from the Allocator `al`, or 0 when it refuses (ADR-0015). Without vertices or a normal,
+# which is what a refusal before this one leaves, it is 0 too. The wall takes them as they are, and
+# they stay the caller's until a wall_free_a.
+#must_use
+fn wall_new_a(al, vertices, material, normal) {
+    if (vertices == 0 || normal == 0) { return 0; }
+    var w = alloc_via(al, sizeof(Wall));
+    if (w == 0) { return 0; }
+    Wall_set_vertices(w, vertices);
+    Wall_set_material(w, material);
+    Wall_set_normal(w, normal);
+    return w;
+}
+
+# Gives a wall back to `al` with its vertices, their vec and its normal, which all have to be from
+# there, and no other wall's. Not the material. 0 is no wall, and nothing to do.
+fn wall_free_a(al, wall) {
+    if (wall == 0) { return 0; }
+    var verts = Wall_vertices(wall);
+    if (verts != 0) {
+        var i = 0;
+        while (i < vec_len(verts)) {
+            free_via(al, vec_get(verts, i));
+            i = i + 1;
+        }
+        vec_free_a(al, verts);
+    }
+    if (Wall_normal(wall) != 0) { free_via(al, Wall_normal(wall)); }
+    free_via(al, wall);
+    return 0;
 }
 
 # Build a vec of four HVec3 vertices (the shoebox face winding).
@@ -248,15 +284,94 @@ fn room_geometry_shoebox(length, width, height, material) {
     return g;
 }
 
-# Volume from the axis-aligned bounding box of all wall vertices. Scans
-# every vertex (independent of wall ordering). Accurate only for shoeboxes.
-# Degenerate extents (≤ 0 on any axis) → 0.
+# hvec3_new from the Allocator `al`, or 0.
 #must_use
-fn room_geometry_volume_shoebox(geom) {
+fn _room_vec_a(al, x, y, z) {
+    var v = alloc_via(al, sizeof(HVec3));
+    if (v != 0) { _v3_set(v, x, y, z); }
+    return v;
+}
+
+# The sides of room_geometry_shoebox in its order. `corners` has four digits, the first corner's
+# first: 1 is the far end along x, 2 along y, 4 along z. `axis` is where the normal points: 0 to 2
+# for x to z, and `out` which way.
+#must_use
+fn _room_side_a(al, length, width, height, material, corners, axis, out) {
+    var w = alloc_via(al, sizeof(Wall));
+    if (w == 0) { return 0; }
+    var verts = vec_with_capacity_a(al, 4);
+    var n = _room_vec_a(al, 0, 0, 0);
+    Wall_set_vertices(w, verts);
+    Wall_set_material(w, material);
+    Wall_set_normal(w, n);
+    if (verts == 0 || n == 0) { wall_free_a(al, w); return 0; }
+    store64(n + axis * 8, out);
+    var i = 0;
+    while (i < 4) {
+        var at = (corners >> (12 - 4 * i)) & 7;
+        var x = 0;
+        var y = 0;
+        var z = 0;
+        if ((at & 1) != 0) { x = length; }
+        if ((at & 2) != 0) { y = height; }
+        if ((at & 4) != 0) { z = width; }
+        var v = _room_vec_a(al, x, y, z);
+        if (v == 0) { wall_free_a(al, w); return 0; }
+        vec_push(verts, v);
+        i = i + 1;
+    }
+    return w;
+}
+
+# room_geometry_shoebox from the Allocator `al`, or 0 when it refuses, with nothing kept
+# (ADR-0015). room_geometry_free_a gives it back. The material is shared, as there.
+#must_use
+fn room_geometry_shoebox_a(al, length, width, height, material) {
+    var g = alloc_via(al, sizeof(RoomGeometry));
+    if (g == 0) { return 0; }
+    var walls = vec_with_capacity_a(al, 6);
+    RoomGeometry_set_walls(g, walls);
+    if (walls == 0) { room_geometry_free_a(al, g); return 0; }
+    var i = 0;
+    while (i < 6) {
+        var w = 0;
+        if (i == 0) { w = _room_side_a(al, length, width, height, material, 0x0154, 1, f64_neg(F64_ONE)); }
+        if (i == 1) { w = _room_side_a(al, length, width, height, material, 0x6732, 1, F64_ONE); }
+        if (i == 2) { w = _room_side_a(al, length, width, height, material, 0x2310, 2, f64_neg(F64_ONE)); }
+        if (i == 3) { w = _room_side_a(al, length, width, height, material, 0x4576, 2, F64_ONE); }
+        if (i == 4) { w = _room_side_a(al, length, width, height, material, 0x0462, 0, f64_neg(F64_ONE)); }
+        if (i == 5) { w = _room_side_a(al, length, width, height, material, 0x3751, 0, F64_ONE); }
+        if (w == 0) { room_geometry_free_a(al, g); return 0; }
+        vec_push(walls, w);
+        i = i + 1;
+    }
+    return g;
+}
+
+# Gives a room geometry back to `al` with all its walls (wall_free_a), and not their materials. 0
+# is none, and nothing to do.
+fn room_geometry_free_a(al, geom) {
+    if (geom == 0) { return 0; }
+    var walls = RoomGeometry_walls(geom);
+    if (walls != 0) {
+        var i = 0;
+        while (i < vec_len(walls)) {
+            wall_free_a(al, vec_get(walls, i));
+            i = i + 1;
+        }
+        vec_free_a(al, walls);
+    }
+    free_via(al, geom);
+    return 0;
+}
+
+# The lowest and the highest corner of all walls into two HVec3s of the caller's: +inf and -inf
+# without a corner. A NaN is ignored, as Rust's glam `Vec3::min` does.
+fn _room_extents(geom, mn, mx) {
     var walls = RoomGeometry_walls(geom);
     var nw = vec_len(walls);
-    var mn = hvec3_splat(ROOM_POS_INF);
-    var mx = hvec3_splat(ROOM_NEG_INF);
+    _v3_set(mn, ROOM_POS_INF, ROOM_POS_INF, ROOM_POS_INF);
+    _v3_set(mx, ROOM_NEG_INF, ROOM_NEG_INF, ROOM_NEG_INF);
     var i = 0;
     while (i < nw) {
         var verts = Wall_vertices(vec_get(walls, i));
@@ -264,20 +379,375 @@ fn room_geometry_volume_shoebox(geom) {
         var j = 0;
         while (j < nv) {
             var v = vec_get(verts, j);
-            mn = room_vec_min(mn, v);
-            mx = room_vec_max(mx, v);
+            _v3_set(mn, goonj_fmin(HVec3_x(mn), HVec3_x(v)), goonj_fmin(HVec3_y(mn), HVec3_y(v)),
+              goonj_fmin(HVec3_z(mn), HVec3_z(v)));
+            _v3_set(mx, goonj_fmax(HVec3_x(mx), HVec3_x(v)), goonj_fmax(HVec3_y(mx), HVec3_y(v)),
+              goonj_fmax(HVec3_z(mx), HVec3_z(v)));
             j = j + 1;
         }
         i = i + 1;
     }
-    var ext = hvec3_sub(mx, mn);
-    var ex = HVec3_x(ext);
-    var ey = HVec3_y(ext);
-    var ez = HVec3_z(ext);
+    return 0;
+}
+
+# Volume from the axis-aligned bounding box of all wall vertices. Scans
+# every vertex (independent of wall ordering). Accurate only for shoeboxes:
+# room_geometry_volume is the one for any room.
+# Degenerate extents (≤ 0 on any axis) → 0.
+#must_use
+fn room_geometry_volume_shoebox(geom) {
+    var mn: i64[3];
+    var mx: i64[3];
+    var ext: i64[3];
+    _room_extents(geom, &mn, &mx);
+    _v3_sub(&ext, &mx, &mn);
+    var ex = HVec3_x(&ext);
+    var ey = HVec3_y(&ext);
+    var ez = HVec3_z(&ext);
     if (f64_le(ex, 0) == 1) { return 0; }
     if (f64_le(ey, 0) == 1) { return 0; }
     if (f64_le(ez, 0) == 1) { return 0; }
     return f64_mul(f64_mul(ex, ey), ez);
+}
+
+# ================================================================
+# The volume of any closed room (ADR-0014)
+# ================================================================
+# Not in Rust, which has only the box above. By the divergence theorem the volume inside a closed
+# surface is the sum, over its triangles (a, b, c), of a · (b × c) / 6, when they all go round the
+# same way as seen from outside. Which way a wall's corners go round is anybody's guess, and so is
+# its normal, so each wall is turned by its neighbours: two walls that meet in an edge pass it in
+# opposite directions. The same walk finds out whether the room is closed, which is when each
+# stretch of each edge belongs to exactly two walls. A long edge may meet several shorter ones, as
+# where a door stands in a wall.
+
+# How far apart two corners may be and still count as one: rounded coordinates leave gaps, and
+# those of an f32 are as wide as its step at the farthest corner. A thousandth of the room is
+# enough of that: farther out only f64 has corners at all.
+#must_use
+fn _room_slack(mn, mx) {
+    var ext: i64[3];
+    _v3_sub(&ext, mx, mn);
+    var longest = goonj_fmax(goonj_fmax(HVec3_x(&ext), HVec3_y(&ext)), HVec3_z(&ext));
+    var far = goonj_fmax(goonj_fmax(f64_abs(HVec3_x(mn)), f64_abs(HVec3_y(mn))), f64_abs(HVec3_z(mn)));
+    far = goonj_fmax(far, goonj_fmax(goonj_fmax(f64_abs(HVec3_x(mx)), f64_abs(HVec3_y(mx))), f64_abs(HVec3_z(mx))));
+    return goonj_fmin(f64_add(f64_mul(longest, ROOM_WELD), f64_mul(far, ROOM_F32_ULP)), f64_mul(longest, ROOM_COARSE));
+}
+
+# Whether `p` is on the edge that starts at `from` and goes `d` far, whose length is `len`: 1 with
+# the distance from the start in `along`, or 0. NaN is nowhere.
+#must_use
+fn _room_on_edge(p, from, d, len, slack, along) {
+    var w: i64[3];
+    _v3_sub(&w, p, from);
+    var t = f64_div(hvec3_dot(&w, d), len);
+    if (f64_ge(t, f64_neg(slack)) == 0) { return 0; }
+    if (f64_le(t, f64_add(len, slack)) == 0) { return 0; }
+    var off: i64[3];
+    _v3_cross(&off, &w, d);
+    if (f64_le(hvec3_length(&off), f64_mul(slack, len)) == 0) { return 0; }
+    store64(along, t);
+    return 1;
+}
+
+# Whether a wall comes near the box from `lo` to `hi`: not when all of it is beyond one side.
+#must_use
+fn _room_wall_near(wall, lo, hi) {
+    var verts = Wall_vertices(wall);
+    var nv = vec_len(verts);
+    var k = 0;
+    while (k < 24) {
+        var below = 1;
+        var above = 1;
+        var j = 0;
+        while (j < nv) {
+            var x = load64(vec_get(verts, j) + k);
+            if (f64_lt(x, load64(lo + k)) == 0) { below = 0; }
+            if (f64_gt(x, load64(hi + k)) == 0) { above = 0; }
+            j = j + 1;
+        }
+        if ((below | above) == 1) { return 0; }
+        k = k + 8;
+    }
+    return 1;
+}
+
+# The next corner of a near wall on the edge from `a` to `b`, more than `slack` behind `at`: its
+# distance from `a` in `at`, or `b` itself when there is none.
+#must_use
+fn _room_next_corner(walls, near, many, a, b, d, len, slack, at) {
+    var found = b;
+    var best = len;
+    var first = f64_add(load64(at), slack);
+    var last = f64_sub(len, slack);
+    var s = 0;
+    var i = 0;
+    while (i < many) {
+        var verts = Wall_vertices(vec_get(walls, load64(near + i * 8)));
+        var nv = vec_len(verts);
+        var j = 0;
+        while (j < nv) {
+            var c = vec_get(verts, j);
+            if (_room_on_edge(c, a, d, len, slack, &s) == 1) {
+                if (f64_gt(s, first) == 1 && f64_lt(s, last) == 1 && f64_lt(s, best) == 1) {
+                    found = c;
+                    best = s;
+                }
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    store64(at, best);
+    return found;
+}
+
+# The one near wall that has the stretch from `p` to `q` on an edge too, or -1 when none has it, or
+# more than one. `along` gets 1 when that wall passes it in the same direction, 0 in the other.
+#must_use
+fn _room_partner(walls, near, many, p, q, slack, along) {
+    var pq: i64[3];
+    var e: i64[3];
+    var s = 0;
+    var partner = 0 - 1;
+    _v3_sub(&pq, q, p);
+    var i = 0;
+    while (i < many) {
+        var w = load64(near + i * 8);
+        var verts = Wall_vertices(vec_get(walls, w));
+        var nv = vec_len(verts);
+        var j = 0;
+        while (j < nv) {
+            var u = vec_get(verts, j);
+            var v = vec_get(verts, (j + 1) % nv);
+            _v3_sub(&e, v, u);
+            var len = hvec3_length(&e);
+            if (f64_gt(len, slack) == 1) {
+                if (_room_on_edge(p, u, &e, len, slack, &s) == 1 && _room_on_edge(q, u, &e, len, slack, &s) == 1) {
+                    if (partner >= 0) { return 0 - 1; }
+                    partner = w;
+                    store64(along, f64_gt(hvec3_dot(&pq, &e), 0));
+                }
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return partner;
+}
+
+# Goes along the edges of wall `i`, which has its direction already, and turns the walls that it
+# meets there: each new one goes to the end of `queue`, and `tail` counts them. 0 when a stretch
+# has no other wall, or several, or when a wall would have to go both ways round.
+#must_use
+fn _room_meet(walls, i, sign, queue, tail, near, slack) {
+    var n = vec_len(walls);
+    var verts = Wall_vertices(vec_get(walls, i));
+    var nv = vec_len(verts);
+
+    var lo: i64[3];
+    var hi: i64[3];
+    _v3_copy(&lo, vec_get(verts, 0));
+    _v3_copy(&hi, vec_get(verts, 0));
+    var k = 0;
+    while (k < 24) {
+        var c = 1;
+        while (c < nv) {
+            var x = load64(vec_get(verts, c) + k);
+            store64(&lo + k, goonj_fmin(load64(&lo + k), x));
+            store64(&hi + k, goonj_fmax(load64(&hi + k), x));
+            c = c + 1;
+        }
+        store64(&lo + k, f64_sub(load64(&lo + k), slack));
+        store64(&hi + k, f64_add(load64(&hi + k), slack));
+        k = k + 8;
+    }
+    var many = 0;
+    var w = 0;
+    while (w < n) {
+        if (w != i && vec_len(Wall_vertices(vec_get(walls, w))) >= 3) {
+            if (_room_wall_near(vec_get(walls, w), &lo, &hi) == 1) {
+                store64(near + many * 8, w);
+                many = many + 1;
+            }
+        }
+        w = w + 1;
+    }
+
+    var edges = 0;
+    var d: i64[3];
+    var j = 0;
+    while (j < nv) {
+        var a = vec_get(verts, j);
+        var b = vec_get(verts, (j + 1) % nv);
+        _v3_sub(&d, b, a);
+        var len = hvec3_length(&d);
+        # Two corners in one place make no edge. A NaN makes one that no other wall has.
+        if (f64_le(len, slack) == 0) {
+            edges = edges + 1;
+            var at = 0;
+            var p = a;
+            while (p != b) {
+                var q = _room_next_corner(walls, near, many, a, b, &d, len, slack, &at);
+                var same = 0;
+                var other = _room_partner(walls, near, many, p, q, slack, &same);
+                if (other < 0) { return 0; }
+                var way = load64(sign + i * 8);
+                if (same == 1) { way = 0 - way; }
+                var has = load64(sign + other * 8);
+                if (has == 0) {
+                    store64(sign + other * 8, way);
+                    store64(queue + load64(tail) * 8, other);
+                    store64(tail, load64(tail) + 1);
+                }
+                if (has == 0 - way) { return 0; }
+                p = q;
+            }
+        }
+        j = j + 1;
+    }
+    return edges > 0;
+}
+
+# Whether the walls close a room, all of them together. Then each wall's word in `work` is 1, or -1
+# for one whose corners go round the other way than the first wall's, or 0 for one with fewer than
+# three corners, which is no wall. `work` has three words for each wall.
+#must_use
+fn _room_turn(walls, work, slack) {
+    var n = vec_len(walls);
+    var queue = work + n * 8;
+    var near = queue + n * 8;
+    if (f64_gt(slack, 0) == 0) { return 0; }
+    if (f64_lt(slack, ROOM_POS_INF) == 0) { return 0; }
+    var real = 0;
+    var tail = 0;
+    var i = 0;
+    while (i < n) {
+        store64(work + i * 8, 0);
+        if (vec_len(Wall_vertices(vec_get(walls, i))) >= 3) {
+            if (real == 0) {
+                store64(work + i * 8, 1);
+                store64(queue, i);
+                tail = 1;
+            }
+            real = real + 1;
+        }
+        i = i + 1;
+    }
+    var head = 0;
+    while (head < tail) {
+        if (_room_meet(walls, load64(queue + head * 8), work, queue, &tail, near, slack) == 0) { return 0; }
+        head = head + 1;
+    }
+    if (real == 0) { return 0; }
+    return tail == real;
+}
+
+# What turned walls enclose. From a corner of the room and not from the origin, so that a room far
+# away from it loses no digits.
+#must_use
+fn _room_enclosed(walls, sign) {
+    var from: i64[3];
+    var a: i64[3];
+    var b: i64[3];
+    var c: i64[3];
+    var facing: i64[3];
+    var have = 0;
+    var six = 0;
+    var n = vec_len(walls);
+    var i = 0;
+    while (i < n) {
+        var way = load64(sign + i * 8);
+        if (way != 0) {
+            var verts = Wall_vertices(vec_get(walls, i));
+            var nv = vec_len(verts);
+            var v0 = vec_get(verts, 0);
+            if (have == 0) { _v3_copy(&from, v0); have = 1; }
+            _v3_set(&facing, 0, 0, 0);
+            var j = 1;
+            while (j < nv - 1) {
+                _v3_sub(&a, vec_get(verts, j), v0);
+                _v3_sub(&b, vec_get(verts, j + 1), v0);
+                _v3_cross(&c, &a, &b);
+                _v3_add(&facing, &facing, &c);
+                j = j + 1;
+            }
+            _v3_sub(&a, v0, &from);
+            six = f64_add(six, f64_mul(f64_from(way), hvec3_dot(&a, &facing)));
+        }
+        i = i + 1;
+    }
+    return f64_div(f64_abs(six), f64_from(6));
+}
+
+# Whether every wall lies flat on a side of the box around all of them. Then there is nothing to
+# find out: closed they are that box, and with a hole its volume is the answer as well.
+#must_use
+fn _room_is_box(geom, mn, mx) {
+    var walls = RoomGeometry_walls(geom);
+    var nw = vec_len(walls);
+    var i = 0;
+    while (i < nw) {
+        var verts = Wall_vertices(vec_get(walls, i));
+        var nv = vec_len(verts);
+        var sides = 63;
+        var j = 0;
+        while (j < nv) {
+            var v = vec_get(verts, j);
+            var on = f64_eq(HVec3_x(v), HVec3_x(mn)) | (f64_eq(HVec3_x(v), HVec3_x(mx)) << 1);
+            on = on | (f64_eq(HVec3_y(v), HVec3_y(mn)) << 2) | (f64_eq(HVec3_y(v), HVec3_y(mx)) << 3);
+            on = on | (f64_eq(HVec3_z(v), HVec3_z(mn)) << 4) | (f64_eq(HVec3_z(v), HVec3_z(mx)) << 5);
+            sides = sides & on;
+            j = j + 1;
+        }
+        if (sides == 0) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+# Walls up to this many are turned in a buffer on the stack.
+var ROOM_STACK_WALLS = 128;
+
+# Turns the walls of a room and answers 1 when it is closed, with what it encloses in `volume`, or 0.
+fn _room_closed(geom, mn, mx, volume) {
+    var walls = RoomGeometry_walls(geom);
+    var n = vec_len(walls);
+    var buf: i64[384];
+    var work = &buf;
+    if (n > ROOM_STACK_WALLS) { work = goonj_alloc(n * 24); }
+    if (_room_turn(walls, work, _room_slack(mn, mx)) == 0) { return 0; }
+    store64(volume, _room_enclosed(walls, work));
+    return 1;
+}
+
+# Whether the walls enclose a room: every stretch of every edge belongs to exactly two of them, and
+# they all hang together. Corners count as one within a millionth of the room's longest side and
+# two steps of an f32 at its farthest coordinate, a thousandth of that side at most.
+#must_use
+fn room_geometry_is_closed(geom) {
+    var mn: i64[3];
+    var mx: i64[3];
+    var volume = 0;
+    _room_extents(geom, &mn, &mx);
+    return _room_closed(geom, &mn, &mx, &volume);
+}
+
+# Volume of a room of any shape, wherever it stands and whichever way round its walls are listed.
+# Where the walls leave a hole there is no telling, and it is that of the box around them
+# (room_geometry_volume_shoebox); so it is for a room that fills its box, to the last bit.
+#must_use
+fn room_geometry_volume(geom) {
+    var box = room_geometry_volume_shoebox(geom);
+    if (f64_gt(box, 0) == 0) { return box; }
+    var mn: i64[3];
+    var mx: i64[3];
+    _room_extents(geom, &mn, &mx);
+    if (_room_is_box(geom, &mn, &mx) == 1) { return box; }
+    var volume = 0;
+    if (_room_closed(geom, &mn, &mx, &volume) == 0) { return box; }
+    if (f64_lt(volume, f64_mul(box, ROOM_FILLED)) == 1) { return volume; }
+    return box;
 }
 
 # ================================================================

@@ -1,0 +1,74 @@
+# room.bcyr -- benchmarks for the volume of a room (ADR-0014).
+# Run: cyrius bench tests/room.bcyr
+
+include "lib/hisab.cyr"
+include "src/error.cyr"
+include "src/material.cyr"
+include "src/room.cyr"
+
+# Run `fp` for `n` iterations as benchmark `name`, then print its report.
+fn bench(name, fp, n) {
+    var b = bench_new(name);
+    bench_run(b, fp, n);
+    bench_report(b);
+    return 0;
+}
+
+# Pre-built fixtures (initialized in main).
+var _box = 0;
+var _short = 0;
+var _long = 0;
+
+# A corner in whole metres.
+fn _c(x, y, z) { return hvec3_new(f64_from(x), f64_from(y), f64_from(z)); }
+
+# A passage of `n` cells of 2 x 2 m whose ceiling goes up and down: 4 n + 2 walls, none of them on
+# a side of its box but the floor and the four ends.
+fn _passage(n) {
+    var m = acoustic_material_wood();
+    var up = hvec3_unit_y();
+    var walls = vec_new();
+    var i = 0;
+    while (i < n) {
+        var x = 2 * i;
+        var h = 3 + i % 2;
+        var k = 4 - i % 2;
+        vec_push(walls, wall_new(_verts4(_c(x, 0, 0), _c(x + 2, 0, 0), _c(x + 2, 0, 2), _c(x, 0, 2)), m, up));
+        vec_push(walls, wall_new(_verts4(_c(x, h, 0), _c(x + 2, k, 0), _c(x + 2, k, 2), _c(x, h, 2)), m, up));
+        vec_push(walls, wall_new(_verts4(_c(x, 0, 0), _c(x + 2, 0, 0), _c(x + 2, k, 0), _c(x, h, 0)), m, up));
+        vec_push(walls, wall_new(_verts4(_c(x, 0, 2), _c(x + 2, 0, 2), _c(x + 2, k, 2), _c(x, h, 2)), m, up));
+        i = i + 1;
+    }
+    var e = 3 + n % 2;
+    vec_push(walls, wall_new(_verts4(_c(0, 0, 0), _c(0, 3, 0), _c(0, 3, 2), _c(0, 0, 2)), m, up));
+    vec_push(walls, wall_new(_verts4(_c(2 * n, 0, 0), _c(2 * n, e, 0), _c(2 * n, e, 2), _c(2 * n, 0, 2)), m, up));
+    var g = alloc(sizeof(RoomGeometry));
+    RoomGeometry_set_walls(g, walls);
+    return g;
+}
+
+# The volume of the box around six walls.
+fn b_volume_shoebox() { return room_geometry_volume_shoebox(_box); }
+# The volume of the same six walls, which are that box.
+fn b_volume_of_a_box() { return room_geometry_volume(_box); }
+# Of six walls that aren't a box: every edge has to find its other wall.
+fn b_volume_6_walls() { return room_geometry_volume(_short); }
+# Of 102 walls.
+fn b_volume_102_walls() { return room_geometry_volume(_long); }
+
+# Set up the fixtures and run this suite's benchmarks.
+fn main() {
+    alloc_init();
+    _box = room_geometry_shoebox(f64_from(10), f64_from(8), f64_from(3), acoustic_material_wood());
+    _short = _passage(1);
+    _long = _passage(25);
+
+    bench("room/volume_shoebox", &b_volume_shoebox, 200000);
+    bench("room/volume_of_a_box", &b_volume_of_a_box, 200000);
+    bench("room/volume_6_walls", &b_volume_6_walls, 5000);
+    bench("room/volume_102_walls", &b_volume_102_walls, 200);
+    return 0;
+}
+
+var r = main();
+syscall(60, r);

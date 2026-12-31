@@ -18,7 +18,7 @@
 # Requires (from the build/test unit): error.cyr (GOONJ_EPSILON,
 # F64_NEG_INF), material.cyr (average_absorption, pct, milli), room.cyr
 # (AcousticRoom_geometry, RoomGeometry_walls, Wall_material, wall_area,
-# room_geometry_volume_shoebox, room_geometry_total_absorption),
+# room_geometry_volume, room_geometry_total_absorption),
 # impulse.cyr (ImpulseResponse accessors, impulse_response_energy_decay_curve,
 # sabine_rt60), stdlib math/ganita (F64_*, f64_*) + vec. alloc_init() must
 # have run.
@@ -499,7 +499,7 @@ fn absorption_suggestion_new(wall_index, rt60_sensitivity, current_absorption) {
 #must_use
 fn suggest_absorption_placement(room, target_rt60) {
     var geom = AcousticRoom_geometry(room);
-    var volume = room_geometry_volume_shoebox(geom);
+    var volume = room_geometry_volume(geom);
     var current_total_abs = room_geometry_total_absorption(geom);
     var current_rt60 = sabine_rt60(volume, current_total_abs);
 

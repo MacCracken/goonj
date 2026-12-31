@@ -357,7 +357,7 @@ fn generate_ir(source, listener, room, config) {
 
     # RT60 from broadband energy.
     var geom = AcousticRoom_geometry(room);
-    var rt60 = sabine_rt60(room_geometry_volume_shoebox(geom), room_geometry_total_absorption(geom));
+    var rt60 = sabine_rt60(room_geometry_volume(geom), room_geometry_total_absorption(geom));
     store64(mi + MI_RT60, rt60);
     return mi;
 }

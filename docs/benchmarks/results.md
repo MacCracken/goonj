@@ -145,7 +145,7 @@ own binary and choose for themselves.
 ## Recording history (`scripts/bench-history.sh`)
 
 The `.bcyr` history CSV now exists. `scripts/bench-history.sh` runs every
-`tests/*.bcyr` suite (16 today, discovered by glob rather than hardcoded) and
+`tests/*.bcyr` suite (17 today, discovered by glob rather than hardcoded) and
 appends one row per benchmark to `bench-history.csv`:
 
 ```sh

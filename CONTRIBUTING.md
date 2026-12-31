@@ -10,7 +10,7 @@ toolchain. The original Rust source stays readable at tag `2.1.3`, as the parity
 2. Create a feature branch
 3. Make changes following the development process in CLAUDE.md
 4. `cyrius deps` to resolve dependencies, then run the affected suites:
-   `cyrius test` (auto-discovers all 44 suites) or `cyrius test tests/<suite>.tcyr`
+   `cyrius test` (auto-discovers all 46 suites) or `cyrius test tests/<suite>.tcyr`
    for one. 37 per-module parity suites / 3,689 assertions, all green.
    Security-relevant changes should also keep
    `cyrius test tests/hardening.tcyr` green — it pins the 2.0.2 P-1 fixes
@@ -39,7 +39,7 @@ toolchain. The original Rust source stays readable at tag `2.1.3`, as the parity
 - Example: `cyrius build examples/basic.cyr build/basic && ./build/basic` — it
   compiles against `dist/goonj.cyr`, so it also catches a bundle that has drifted
   from `src/` (run `cyrius distlib` first if you changed a module)
-- Benchmarks: `cyrius bench tests/<suite>.bcyr` (`tests/*.bcyr`, 16 suites); see
+- Benchmarks: `cyrius bench tests/<suite>.bcyr` (`tests/*.bcyr`, 17 suites); see
   [`docs/benchmarks-rust-vs-cyrius.md`](docs/benchmarks-rust-vs-cyrius.md)
 - Distlib: after touching `src/*.cyr` or the `[lib]` list, regenerate the bundle
   with `cyrius distlib` and keep it collision-free

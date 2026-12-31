@@ -1,0 +1,493 @@
+# room_volume.tcyr -- the volume of rooms of any shape (ADR-0014).
+#
+# room_geometry_volume against rooms whose volume is known from geometry: wherever they stand,
+# whichever way round their walls are listed, and in one piece or several to a side. A room with a
+# hole has the volume of its box, as every room had through 2.4.0. The last part is what depends
+# on it: the reverberation functions.
+#
+# Run: cyrius test tests/room_volume.tcyr
+#
+# Tests the SHIPPED bundle, as hardening.tcyr does.
+include "lib/hisab.cyr"
+include "lib/sakshi.cyr"
+include "dist/goonj.cyr"
+
+# ================================================================
+# Rooms, corner by corner. Lengths are in eighths of a metre, which f64 and f32 hold exactly.
+# ================================================================
+var _walls = 0;
+var _open = 0;
+
+fn _begin() {
+    _walls = vec_new();
+    _open = vec_new();
+    return 0;
+}
+fn _p(x, y, z) {
+    vec_push(_open, hvec3_new(f64_div(f64_from(x), f64_from(8)), f64_div(f64_from(y), f64_from(8)),
+        f64_div(f64_from(z), f64_from(8))));
+    return 0;
+}
+# The corners since the last one are a wall. Its normal says nothing on purpose.
+fn _w() {
+    vec_push(_walls, wall_new(_open, acoustic_material_wood(), hvec3_new(0, F64_ONE, 0)));
+    _open = vec_new();
+    return 0;
+}
+fn _quad(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz) {
+    _p(ax, ay, az);
+    _p(bx, by, bz);
+    _p(cx, cy, cz);
+    _p(dx, dy, dz);
+    return _w();
+}
+fn _tri(ax, ay, az, bx, by, bz, cx, cy, cz) {
+    _p(ax, ay, az);
+    _p(bx, by, bz);
+    _p(cx, cy, cz);
+    return _w();
+}
+
+# A triangular prism, 10 x 8 m and 3 m high at its ridge: 120 m^3 in a box of 240.
+fn _attic() {
+    _begin();
+    _quad(0, 0, 0, 80, 0, 0, 80, 0, 64, 0, 0, 64);
+    _quad(0, 0, 0, 80, 0, 0, 80, 24, 32, 0, 24, 32);
+    _quad(0, 0, 64, 80, 0, 64, 80, 24, 32, 0, 24, 32);
+    _tri(0, 0, 0, 0, 0, 64, 0, 24, 32);
+    _tri(80, 0, 0, 80, 0, 64, 80, 24, 32);
+    return 0;
+}
+# Three edges of 6 m at right angles: 6^3 / 6 = 36 m^3 in a box of 216.
+fn _tetrahedron() {
+    _begin();
+    _tri(0, 0, 0, 48, 0, 0, 0, 48, 0);
+    _tri(0, 0, 0, 48, 0, 0, 0, 0, 48);
+    _tri(0, 0, 0, 0, 48, 0, 0, 0, 48);
+    _tri(48, 0, 0, 0, 48, 0, 0, 0, 48);
+    return 0;
+}
+# 10 x 8 m, walls 2 m high under a roof with its ridge at 5 m: 160 + 120 = 280 m^3 in a box of 400.
+# The front has a door 1.5 m high with a lintel above it, and the two halves of the roof are cut in
+# different places: four edges meet shorter ones, the ridge from both sides.
+fn _house() {
+    _begin();
+    _quad(0, 0, 0, 80, 0, 0, 80, 0, 64, 0, 0, 64);
+    _quad(0, 0, 0, 32, 0, 0, 32, 16, 0, 0, 16, 0);
+    _quad(32, 0, 0, 40, 0, 0, 40, 12, 0, 32, 12, 0);
+    _quad(32, 12, 0, 40, 12, 0, 40, 16, 0, 32, 16, 0);
+    _quad(40, 0, 0, 80, 0, 0, 80, 16, 0, 40, 16, 0);
+    _quad(0, 0, 64, 80, 0, 64, 80, 16, 64, 0, 16, 64);
+    _quad(0, 16, 0, 24, 16, 0, 24, 40, 32, 0, 40, 32);
+    _quad(24, 16, 0, 80, 16, 0, 80, 40, 32, 24, 40, 32);
+    _quad(0, 16, 64, 48, 16, 64, 48, 40, 32, 0, 40, 32);
+    _quad(48, 16, 64, 80, 16, 64, 80, 40, 32, 48, 40, 32);
+    for (var x = 0; x < 81; x = x + 80) {
+        _p(x, 0, 0);
+        _p(x, 0, 64);
+        _p(x, 16, 64);
+        _p(x, 40, 32);
+        _p(x, 16, 0);
+        _w();
+    }
+    return 0;
+}
+# An L of 48 m^2, 3 m high: 144 m^3 in a box of 192. The floor is one polygon with a corner that
+# points inwards, the ceiling two rectangles.
+fn _l_room() {
+    _begin();
+    _p(0, 0, 0);
+    _p(64, 0, 0);
+    _p(64, 0, 32);
+    _p(32, 0, 32);
+    _p(32, 0, 64);
+    _p(0, 0, 64);
+    _w();
+    _quad(0, 24, 0, 64, 24, 0, 64, 24, 32, 0, 24, 32);
+    _quad(0, 24, 32, 32, 24, 32, 32, 24, 64, 0, 24, 64);
+    _quad(0, 0, 0, 64, 0, 0, 64, 24, 0, 0, 24, 0);
+    _quad(64, 0, 0, 64, 0, 32, 64, 24, 32, 64, 24, 0);
+    _quad(64, 0, 32, 32, 0, 32, 32, 24, 32, 64, 24, 32);
+    _quad(32, 0, 32, 32, 0, 64, 32, 24, 64, 32, 24, 32);
+    _quad(32, 0, 64, 0, 0, 64, 0, 24, 64, 32, 24, 64);
+    _quad(0, 0, 64, 0, 0, 0, 0, 24, 0, 0, 24, 64);
+    return 0;
+}
+# A passage of n cells of 2 x 2 m whose ceiling goes up and down between 3, 4 and 5 m. Returns its
+# volume: 4 m^2 times the mean of the two heights, for each cell.
+fn _passage(n) {
+    _begin();
+    var eighths = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var x = i * 16;
+        var h = 24 + (i % 3) * 8;
+        var k = 24 + ((i + 1) % 3) * 8;
+        _quad(x, 0, 0, x + 16, 0, 0, x + 16, 0, 16, x, 0, 16);
+        _quad(x, h, 0, x + 16, k, 0, x + 16, k, 16, x, h, 16);
+        _quad(x, 0, 0, x + 16, 0, 0, x + 16, k, 0, x, h, 0);
+        _quad(x, 0, 16, x + 16, 0, 16, x + 16, k, 16, x, h, 16);
+        eighths = eighths + 2 * (h + k);
+    }
+    _quad(0, 0, 0, 0, 24, 0, 0, 24, 16, 0, 0, 16);
+    var e = 24 + (n % 3) * 8;
+    _quad(n * 16, 0, 0, n * 16, e, 0, n * 16, e, 16, n * 16, 0, 16);
+    return f64_div(f64_from(eighths), f64_from(8));
+}
+
+fn _geom_of(walls) {
+    var g = alloc(sizeof(RoomGeometry));
+    RoomGeometry_set_walls(g, walls);
+    return g;
+}
+fn _geom() { return _geom_of(_walls); }
+# The same room moved by (x, y, z) metres, with the walls whose bit is set in `turned` listed the
+# other way round, and each beginning at corner `first`.
+fn _moved(turned, first, x, y, z) {
+    var by = hvec3_new(x, y, z);
+    var walls = vec_new();
+    for (var i = 0; i < vec_len(_walls); i = i + 1) {
+        var from = Wall_vertices(vec_get(_walls, i));
+        var n = vec_len(from);
+        var to = vec_new();
+        for (var j = 0; j < n; j = j + 1) {
+            var at = (first + j) % n;
+            if (((turned >> (i % 63)) & 1) == 1) { at = n - 1 - at; }
+            vec_push(to, hvec3_add(vec_get(from, at), by));
+        }
+        vec_push(walls, wall_new(to, acoustic_material_wood(), hvec3_new(0, F64_ONE, 0)));
+    }
+    return _geom_of(walls);
+}
+# The same room without wall `gone`, and without `also`.
+fn _without(gone, also) {
+    var walls = vec_new();
+    for (var i = 0; i < vec_len(_walls); i = i + 1) {
+        if (i != gone && i != also) { vec_push(walls, vec_get(_walls, i)); }
+    }
+    return _geom_of(walls);
+}
+
+fn _is(geom, whole, name) { return assert_eq(room_geometry_volume(geom), f64_from(whole), name); }
+fn _off(a, b) { return f64_abs(f64_sub(a, b)); }
+
+# ================================================================
+fn _shapes() {
+    test_group("volumes known from geometry, to the last bit");
+    var box = room_geometry_shoebox(f64_from(10), f64_from(8), f64_from(3), acoustic_material_wood());
+    _is(box, 240, "a box is its box");
+    assert_eq(room_geometry_is_closed(box), 1, "and closed");
+    _attic();
+    _is(_geom(), 120, "an attic has half of its box");
+    assert_eq(room_geometry_is_closed(_geom()), 1, "and is closed");
+    assert_eq(room_geometry_volume_shoebox(_geom()), f64_from(240), "whose own call answers as before");
+    _tetrahedron();
+    _is(_geom(), 36, "a tetrahedron has a sixth");
+    _house();
+    _is(_geom(), 280, "a house with a door, and a roof in four parts");
+    assert_eq(room_geometry_is_closed(_geom()), 1, "long edges may meet several short ones");
+    _l_room();
+    _is(_geom(), 144, "an L");
+    var ten = _passage(3);
+    assert_eq(room_geometry_volume(_geom()), ten, "a passage of 14 walls");
+    var long = _passage(250);
+    assert_gt(vec_len(_walls), ROOM_STACK_WALLS, "one with more walls than fit on the stack");
+    assert_eq(room_geometry_volume(_geom()), long, "has its volume as well");
+    return 0;
+}
+
+fn _keeps_nothing() {
+    test_group("asking costs no memory");
+    var box = room_geometry_shoebox(f64_from(10), f64_from(8), f64_from(3), acoustic_material_wood());
+    _house();
+    var house = _geom();
+    var before = alloc_used();
+    var sum = f64_add(room_geometry_volume(box), room_geometry_volume_shoebox(box));
+    sum = f64_add(sum, room_geometry_volume(house));
+    var closed = room_geometry_is_closed(house);
+    assert_eq(alloc_used(), before, "a room of up to 128 walls keeps nothing");
+    assert_eq(sum, f64_from(760), "with the right answers");
+    assert_eq(closed, 1, "all three");
+    return 0;
+}
+
+fn _anywhere() {
+    test_group("whichever way round, and wherever");
+    _attic();
+    var bad = 0;
+    for (var turned = 0; turned < 32; turned = turned + 1) {
+        for (var first = 0; first < 4; first = first + 1) {
+            if (f64_eq(room_geometry_volume(_moved(turned, first, 0, 0, 0)), f64_from(120)) == 0) { bad = bad + 1; }
+        }
+    }
+    assert_eq(bad, 0, "an attic with any of its walls listed the other way round");
+    _is(_moved(0, 0, f64_from(100000), f64_from(0 - 40000), f64_from(8000)), 120, "108 km from the origin");
+    _is(_moved(21, 1, f64_from(0 - 5), 0, f64_from(0 - 4)), 120, "with the origin inside");
+    var want = _crumpled();
+    var far = f64_from(1 << 46);
+    var got = room_geometry_volume(_moved(0, 0, far, far, f64_neg(far)));
+    assert_lt(_off(got, want), f64_div(F64_ONE, f64_from(1000000000)), "2^46 m away it loses no digit");
+    _house();
+    bad = 0;
+    for (var t = 0; t < 4096; t = t + 7) {
+        var there = _moved(t, t % 5, f64_from(t), f64_from(0 - t), 0);
+        if (f64_eq(room_geometry_volume(there), f64_from(280)) == 0) { bad = bad + 1; }
+    }
+    assert_eq(bad, 0, "a house, too");
+
+    # Turned by 3-4-5 about z and by 5-12-13 about x, 3 km away: no corner is exact any more, and
+    # the ones on a long edge are beside it.
+    var walls = vec_new();
+    var rounded = vec_new();
+    for (var i = 0; i < vec_len(_walls); i = i + 1) {
+        var from = Wall_vertices(vec_get(_walls, i));
+        var to = vec_new();
+        var f32s = vec_new();
+        for (var j = 0; j < vec_len(from); j = j + 1) {
+            var v = vec_get(from, j);
+            var x = f64_div(f64_sub(f64_mul(HVec3_x(v), f64_from(4)), f64_mul(HVec3_y(v), f64_from(3))), f64_from(5));
+            var u = f64_div(f64_add(f64_mul(HVec3_x(v), f64_from(3)), f64_mul(HVec3_y(v), f64_from(4))), f64_from(5));
+            var y = f64_div(f64_sub(f64_mul(u, f64_from(12)), f64_mul(HVec3_z(v), f64_from(5))), f64_from(13));
+            var z = f64_div(f64_add(f64_mul(u, f64_from(5)), f64_mul(HVec3_z(v), f64_from(12))), f64_from(13));
+            x = f64_add(x, f64_from(1000));
+            z = f64_add(z, f64_from(3000));
+            vec_push(to, hvec3_new(x, y, z));
+            vec_push(f32s, hvec3_new(f32_to(f32_from(x)), f32_to(f32_from(y)), f32_to(f32_from(z))));
+        }
+        vec_push(walls, wall_new(to, acoustic_material_wood(), hvec3_new(0, F64_ONE, 0)));
+        vec_push(rounded, wall_new(f32s, acoustic_material_wood(), hvec3_new(0, F64_ONE, 0)));
+    }
+    assert_lt(_off(room_geometry_volume(_geom_of(walls)), f64_from(280)), f64_div(F64_ONE, f64_from(1000000000)),
+      "a slanted house is within 1e-9 m^3");
+    assert_eq(room_geometry_is_closed(_geom_of(rounded)), 1, "with corners rounded to f32 it is still closed");
+    assert_lt(_off(room_geometry_volume(_geom_of(rounded)), f64_from(280)), f64_div(F64_ONE, f64_from(20)),
+      "and within 0.05 m^3");
+    return 0;
+}
+
+# xorshift, for rooms nobody thought of.
+var _seed = 88172645463325252;
+fn _rnd(n) {
+    _seed = _seed ^ (_seed << 13);
+    _seed = _seed ^ (_seed >> 7);
+    _seed = _seed ^ (_seed << 17);
+    return (_seed >> 8) % n;
+}
+# 4 x 3 cells under a crumpled ceiling: two triangles over each, on heights of 1 to 5 m, and the
+# floor in one piece or in cells. Six times the volume is a whole number of (1/8 m)^3.
+fn _crumpled() {
+    _begin();
+    var h: i64[20];
+    for (var i = 0; i < 20; i = i + 1) { h[i] = 8 + _rnd(33); }
+    var six = 0;
+    var whole = _rnd(2);
+    if (whole == 1) { _quad(0, 0, 0, 64, 0, 0, 64, 0, 48, 0, 0, 48); }
+    for (var cz = 0; cz < 3; cz = cz + 1) {
+        for (var cx = 0; cx < 4; cx = cx + 1) {
+            var x = cx * 16;
+            var z = cz * 16;
+            var a = h[cz * 5 + cx];
+            var b = h[cz * 5 + cx + 1];
+            var c = h[cz * 5 + cx + 6];
+            var d = h[cz * 5 + cx + 5];
+            if (whole == 0) { _quad(x, 0, z, x + 16, 0, z, x + 16, 0, z + 16, x, 0, z + 16); }
+            if (_rnd(2) == 0) {
+                _tri(x, a, z, x + 16, b, z, x + 16, c, z + 16);
+                _tri(x, a, z, x + 16, c, z + 16, x, d, z + 16);
+                six = six + 256 * (2 * a + b + 2 * c + d);
+            } else {
+                _tri(x, a, z, x + 16, b, z, x, d, z + 16);
+                _tri(x + 16, b, z, x + 16, c, z + 16, x, d, z + 16);
+                six = six + 256 * (a + 2 * b + c + 2 * d);
+            }
+        }
+    }
+    for (var e = 0; e < 4; e = e + 1) {
+        _quad(e * 16, 0, 0, e * 16 + 16, 0, 0, e * 16 + 16, h[e + 1], 0, e * 16, h[e], 0);
+        _quad(e * 16, 0, 48, e * 16 + 16, 0, 48, e * 16 + 16, h[e + 16], 48, e * 16, h[e + 15], 48);
+    }
+    for (var f = 0; f < 3; f = f + 1) {
+        _quad(0, 0, f * 16, 0, 0, f * 16 + 16, 0, h[f * 5 + 5], f * 16 + 16, 0, h[f * 5], f * 16);
+        _quad(64, 0, f * 16, 64, 0, f * 16 + 16, 64, h[f * 5 + 9], f * 16 + 16, 64, h[f * 5 + 4], f * 16);
+    }
+    return f64_div(f64_from(six), f64_from(6 * 512));
+}
+fn _crumpled_rooms() {
+    test_group("200 rooms with crumpled ceilings");
+    var bad = 0;
+    for (var i = 0; i < 200; i = i + 1) {
+        var want = _crumpled();
+        var got = room_geometry_volume(_moved(_seed, _rnd(3), f64_from(_rnd(4000) - 2000), f64_from(_rnd(100)), 0));
+        if (f64_lt(_off(got, want), f64_div(F64_ONE, f64_from(1000000000))) == 0) { bad = bad + 1; }
+    }
+    assert_eq(bad, 0, "each within 1e-9 m^3 of its volume");
+    return 0;
+}
+
+# ================================================================
+fn _holes() {
+    test_group("a room with a hole has the volume of its box");
+    _attic();
+    var bad = 0;
+    for (var i = 0; i < 5; i = i + 1) {
+        if (f64_eq(room_geometry_volume(_without(i, i)), f64_from(240)) == 0) { bad = bad + 1; }
+        if (room_geometry_is_closed(_without(i, i)) != 0) { bad = bad + 1; }
+    }
+    assert_eq(bad, 0, "an attic without one of its walls, whichever");
+    # The walls that are left look the same way as often as the other: only their edges tell.
+    _is(_without(3, 4), 240, "an attic open at both ends");
+    _house();
+    bad = 0;
+    for (var j = 0; j < vec_len(_walls); j = j + 1) {
+        var room = _without(j, j);
+        if (room_geometry_volume(room) != room_geometry_volume_shoebox(room)) { bad = bad + 1; }
+        if (room_geometry_is_closed(room) != 0) { bad = bad + 1; }
+    }
+    assert_eq(bad, 0, "a house without its door, or any other of its walls");
+    var box = room_geometry_shoebox(f64_from(10), f64_from(8), f64_from(3), acoustic_material_wood());
+    _walls = RoomGeometry_walls(box);
+    assert_eq(room_geometry_is_closed(_without(2, 2)), 0, "a box without its front is open");
+    _is(_without(2, 2), 240, "and still its box");
+
+    _attic();
+    _p(0, 24, 32);
+    _p(80, 24, 32);
+    _p(80, 16, 32);
+    _p(0, 16, 32);
+    _w();
+    assert_eq(room_geometry_is_closed(_geom()), 0, "a curtain from the ridge: three walls at one edge");
+    _is(_geom(), 240, "is the box");
+    _attic();
+    _tri(24, 4, 24, 32, 4, 24, 24, 8, 24);
+    _tri(24, 4, 24, 32, 4, 24, 24, 4, 32);
+    _tri(24, 4, 24, 24, 8, 24, 24, 4, 32);
+    _tri(32, 4, 24, 24, 8, 24, 24, 4, 32);
+    assert_eq(room_geometry_is_closed(_geom()), 0, "a thing that floats in it: two bodies");
+    _passage(2);
+    _quad(16, 0, 0, 16, 32, 0, 16, 32, 16, 16, 0, 16);
+    assert_eq(room_geometry_is_closed(_geom()), 0, "a wall across a passage: three at each of its edges");
+    # Four sides of an octahedron and its three squares. Each edge has two of them, and it has one side.
+    _begin();
+    _tri(8, 0, 0, 0, 8, 0, 0, 0, 8);
+    _tri(0 - 8, 0, 0, 0, 0 - 8, 0, 0, 0, 8);
+    _tri(0 - 8, 0, 0, 0, 8, 0, 0, 0, 0 - 8);
+    _tri(8, 0, 0, 0, 0 - 8, 0, 0, 0, 0 - 8);
+    _quad(8, 0, 0, 0, 8, 0, 0 - 8, 0, 0, 0, 0 - 8, 0);
+    _quad(8, 0, 0, 0, 0, 8, 0 - 8, 0, 0, 0, 0, 0 - 8);
+    _quad(0, 8, 0, 0, 0, 8, 0, 0 - 8, 0, 0, 0, 0 - 8);
+    assert_eq(room_geometry_is_closed(_geom()), 0, "a surface with one side has no inside");
+    _is(_geom(), 8, "and is its box");
+    return 0;
+}
+
+fn _odd_rooms() {
+    test_group("rooms that are none");
+    _begin();
+    _is(_geom(), 0, "no walls");
+    assert_eq(room_geometry_is_closed(_geom()), 0, "are not closed");
+    _tri(0, 0, 0, 8, 0, 0, 0, 8, 8);
+    _is(_geom(), 1, "one wall is its box");
+    assert_eq(room_geometry_is_closed(_geom()), 0, "and open");
+    _attic();
+    _p(0, 0, 0);
+    _p(80, 0, 0);
+    _w();
+    _w();
+    _is(_geom(), 120, "a wall of two corners and one of none change nothing");
+    var bad = 0;
+    var odd: i64[3];
+    odd[0] = 0x7FF8000000000000;
+    odd[1] = ROOM_POS_INF;
+    odd[2] = ROOM_NEG_INF;
+    for (var i = 0; i < 5; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            _attic();
+            HVec3_set_y(vec_get(Wall_vertices(vec_get(_walls, i)), 1), odd[k]);
+            if (room_geometry_volume(_geom()) != room_geometry_volume_shoebox(_geom())) { bad = bad + 1; }
+            if (room_geometry_is_closed(_geom()) != 0) { bad = bad + 1; }
+        }
+    }
+    assert_eq(bad, 0, "a corner at NaN or infinity leaves the box's answer");
+    # The same corner in every wall that has it, so that no edge is left without its other wall.
+    _attic();
+    for (var w = 0; w < 5; w = w + 1) {
+        var verts = Wall_vertices(vec_get(_walls, w));
+        for (var c = 0; c < vec_len(verts); c = c + 1) {
+            var v = vec_get(verts, c);
+            if (f64_gt(HVec3_y(v), 0) == 1 && f64_gt(HVec3_x(v), 0) == 1) { HVec3_set_y(v, odd[0]); }
+        }
+    }
+    assert_eq(room_geometry_is_closed(_geom()), 0, "an attic with one corner nowhere isn't closed");
+    assert_eq(room_geometry_volume(_geom()), room_geometry_volume_shoebox(_geom()), "and has the box's answer, too");
+    return 0;
+}
+
+# ================================================================
+# Sabine: 0.161 V / A. The functions below took V from the box through 2.4.0, twice too much here.
+# ================================================================
+fn _reverberation() {
+    test_group("an attic echoes half as long as its box would");
+    _attic();
+    var geom = _geom();
+    # Rays need to know where the walls face.
+    var fifth = f64_div(F64_ONE, f64_from(5));
+    Wall_set_normal(vec_get(_walls, 0), hvec3_new(0, f64_neg(F64_ONE), 0));
+    Wall_set_normal(vec_get(_walls, 1), hvec3_new(0, f64_mul(f64_from(4), fifth), f64_mul(f64_from(0 - 3), fifth)));
+    Wall_set_normal(vec_get(_walls, 2), hvec3_new(0, f64_mul(f64_from(4), fifth), f64_mul(f64_from(3), fifth)));
+    Wall_set_normal(vec_get(_walls, 3), hvec3_new(f64_neg(F64_ONE), 0, 0));
+    Wall_set_normal(vec_get(_walls, 4), hvec3_new(F64_ONE, 0, 0));
+    var room = acoustic_room_shoebox(F64_ONE, F64_ONE, F64_ONE, acoustic_material_wood());
+    AcousticRoom_set_geometry(room, geom);
+    var area = room_geometry_total_absorption(geom);
+    var rt60 = sabine_rt60(f64_from(120), area);
+    var src = hvec3_new(f64_from(5), F64_ONE, f64_from(4));
+    var ear = hvec3_new(f64_from(7), F64_ONE, f64_from(3));
+    var cfg = ir_config_new(8000, 2, 50, 10, fifth, 42);
+
+    assert_eq(multiband_ir_rt60(generate_ir(src, ear, room, cfg)), rt60, "generate_ir");
+    var ir = generate_dhvani_ir(src, ear, room, cfg);
+    assert_eq(dhvani_ir_room_volume(ir), f64_from(120), "generate_dhvani_ir: its volume");
+    var walls = RoomGeometry_walls(geom);
+    var low = 0;
+    for (var w = 0; w < vec_len(walls); w = w + 1) {
+        low = f64_add(low, f64_mul(wall_area(vec_get(walls, w)), am_absorption_band(acoustic_material_wood(), 0)));
+    }
+    assert_eq(dhvani_ir_rt60_band(ir, 0), sabine_rt60(f64_from(120), low), "and its bands");
+
+    var box = acoustic_room_shoebox(f64_from(10), f64_from(8), f64_from(3), acoustic_material_wood());
+    # Joined by an opening of no size, each room keeps its own time, and the shorter one is early.
+    var pair = alloc(sizeof(CoupledRooms));
+    CoupledRooms_set_room_a(pair, room);
+    CoupledRooms_set_room_b(pair, box);
+    CoupledRooms_set_portal(pair, portal_new(hvec3_zero(), hvec3_unit_x(), 0, 0));
+    var two = coupled_room_decay(pair);
+    var billionth = f64_div(F64_ONE, f64_from(1000000000));
+    assert_lt(_off(CoupledDecay_rt60_early(two), rt60), billionth, "coupled_room_decay");
+
+    var fixed = generate_diffuse_rain(src, ear, room,
+      diffuse_rain_config_new(400, 20, F64_ONE, auto_collection_radius(f64_from(120), 400), f64_from(343), 9));
+    var chosen = generate_diffuse_rain(src, ear, room, diffuse_rain_config_new(400, 20, F64_ONE, 0, f64_from(343), 9));
+    assert_gt(vec_len(DiffuseRainResult_contributions(chosen)), 0, "generate_diffuse_rain hears something");
+    assert_eq(vec_len(DiffuseRainResult_contributions(chosen)), vec_len(DiffuseRainResult_contributions(fixed)),
+      "as much as with the radius for 120 m^3");
+
+    var goal = f64_div(rt60, F64_TWO);
+    var first = vec_get(suggest_absorption_placement(room, goal), 0);
+    var wall = vec_get(walls, AbsorptionSuggestion_wall_index(first));
+    # The current time is twice the goal, so each wall is tried with 0.2 x 2 more.
+    var more = f64_mul(wall_area(wall), f64_mul(fifth, F64_TWO));
+    var change = f64_sub(sabine_rt60(f64_from(120), f64_add(area, more)), rt60);
+    assert_lt(_off(AbsorptionSuggestion_rt60_sensitivity(first), change), billionth, "suggest_absorption_placement");
+    return 0;
+}
+
+alloc_init();
+_shapes();
+_keeps_nothing();
+_anywhere();
+_crumpled_rooms();
+_holes();
+_odd_rooms();
+_reverberation();
+
+var rc = assert_summary();
+syscall(60, rc);

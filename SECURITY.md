@@ -4,7 +4,8 @@
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| 2.4.0   | ✅ Yes    | Current. See **Known limits**. |
+| 2.4.1   | ✅ Yes    | Current. See **Known limits**. |
+| 2.4.0   | ✅ Yes    | |
 | 2.3.2   | ✅ Yes    | Built on cyrius ≥ 6.7.19, the FDN and the FDTD and DWM solvers read what an earlier use left in the memory if the caller sends allocations to a reused arena (`alloc_push`). Fixed in 2.4.0. |
 | 2.2.1–2.3.1 | ⚠️ Upgrade if the program also includes yukti after goonj | `generate_dhvani_ir` writes 64 bytes past its allocation. Fixed in 2.3.2. Older versions do too. |
 | 2.2.0   | ✅ Yes    | Upgrade for a long-lived process: temporaries are never reclaimed, about 3.6 MB per 1 s impulse response, and a long `solve_radiosity` can run out of memory. |
@@ -76,3 +77,5 @@ What that means in practice, and what to expect from a report:
   tighter address-space limit it stops with
   `goonj: allocation refused`. Reject non-finite dimensions first if a consumer forwards
   them from untrusted input.
+  `fdn_new_a` writes its lines, so there it is that much memory, or 0 from an allocator
+  with a limit.

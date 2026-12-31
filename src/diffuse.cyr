@@ -19,7 +19,7 @@
 # math/ganita (F64_ONE/TWO/HALF/TAU, f64_*, f64_sin/cos/acos/pow/sqrt),
 # hisab (hvec3_*, HVec3_*), error.cyr (GOONJ_EPSILON), material.cyr
 # (NUM_BANDS), room.cyr (AcousticRoom_*, RoomGeometry_walls,
-# room_geometry_volume_shoebox), and ray.cyr (multiband_ray_new, trace_ray,
+# room_geometry_volume), and ray.cyr (multiband_ray_new, trace_ray,
 # ray_path_bounces, ray_bounce_point/distance/energy_after). alloc_init()
 # must have run.
 
@@ -188,7 +188,7 @@ fn generate_diffuse_rain(source, listener, room, config) {
     if (f64_le(DiffuseRainConfig_speed_of_sound(config), 0) == 1) { return _diffuse_empty_result(); }
 
     var geom = AcousticRoom_geometry(room);
-    var volume = room_geometry_volume_shoebox(geom);
+    var volume = room_geometry_volume(geom);
     var collection_r = auto_collection_radius(volume, DiffuseRainConfig_num_rays(config));
     if (f64_gt(DiffuseRainConfig_collection_radius(config), GOONJ_EPSILON) == 1) {
         collection_r = DiffuseRainConfig_collection_radius(config);

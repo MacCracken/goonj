@@ -2,6 +2,86 @@
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-30
+
+A room echoes as long as its own volume says, whatever its shape, and a game can build a room and
+its echo without a step that ends it when memory runs out. **46 suites / 4131 assertions**, all
+green, `cyrius audit` exits 0, and the fuzz passes under `--poison`.
+
+⚠ **Results change for closed rooms that aren't boxes, and depart from Rust 2.1.3 there.**
+`generate_ir`, `generate_dhvani_ir`, `coupled_room_decay`, `suggest_absorption_placement` and
+`generate_diffuse_rain` (with a radius that it chooses) took the volume of the box around the room.
+Nothing else moves: 325,324 values from 300 boxes and 123,140 from 120 rooms that aren't closed are
+2.4.0's, bit for bit. The two consumers that call any of the five, dhvani and naad, build only boxes
+(grep, 2026-12-30).
+
+### Added
+
+- **`room_geometry_volume(geom)`**: the volume that a room's walls enclose, by the divergence theorem.
+  The room may have any shape, stand anywhere and have its walls listed either way round, and a long
+  edge may meet several short ones, as where a door stands in a wall. A room that isn't closed has the
+  volume of its box ([ADR-0014](docs/adr/0014-the-volume-that-the-walls-enclose.md)).
+- **`room_geometry_is_closed(geom)`**: 1 when every stretch of every edge belongs to exactly two walls,
+  and all walls hang together.
+- **Constructors that take an `Allocator` and answer 0 when it refuses**, with nothing kept, and calls
+  that give back what they built
+  ([ADR-0015](docs/adr/0015-constructors-that-answer-a-refusal.md)):
+  - `fdn_config_for_room_a(al, length, width, height, rt60, sample_rate)`, `fdn_config_free_a(al, config)`
+  - `fdn_new_a(al, config)`, `fdn_free_a(al, fdn)`
+  - `wall_new_a(al, vertices, material, normal)`, `wall_free_a(al, wall)`
+  - `room_geometry_shoebox_a(al, length, width, height, material)`, `room_geometry_free_a(al, geom)`
+
+  The constructors without `_a` still end the process, as
+  [ADR-0004](docs/adr/0004-allocation-refusal-ends-the-process.md) decided.
+
+### Fixed
+
+- **A room that isn't a box echoed too long, by the ratio of its box to its volume**
+  ([issue](docs/development/issues/archived/2026-12-30-the-volume-of-any-closed-room.md)). In concrete, an
+  attic of 10 × 8 m and 3 m high at its ridge echoes for 4.735 s in `generate_ir`, as Sabine's formula
+  has it for 120 m³. 2.4.0 gave it 9.471 s, for the 240 m³ of its box.
+- **A refused allocation could only end the program**
+  ([issue](docs/development/issues/archived/2026-12-30-a-refused-allocation-ends-the-game.md)), so a level
+  with a room too large took the game with it.
+- **`room_geometry_volume_shoebox` kept 1,224 bytes for each call** in a room of six walls. It keeps
+  none now, and answers the same.
+
+### Performance
+
+- **The volume costs a little more where it is taken.** x86_64, the smallest of three to five runs, at a
+  load of 9:
+
+  | Call | 2.4.0 | 2.4.1 |
+  |---|---:|---:|
+  | `room_geometry_volume_shoebox`, six walls | 1.56 µs | 1.02 µs |
+  | `room_geometry_volume`, a box | | 2.3 µs |
+  | `room_geometry_volume`, six walls that aren't a box | | 71 µs |
+  | `room_geometry_volume`, 102 walls | | 2.5 ms |
+  | `suggest_absorption_placement`, a box | 3.99 µs | 4.58 µs |
+  | `coupled_room_decay`, two boxes | 5.18 µs | 6.66 µs |
+
+  Bytes that the last two keep: 1,568 and 2,480 in 2.4.0, 344 and 32 now.
+- New `tests/room.bcyr`.
+
+### Tests
+
+- **New `tests/room_volume.tcyr` (50).** Rooms whose volume is known from geometry: boxes, attics, a
+  tetrahedron, a house with a door, an L, passages, and 200 rooms with crumpled ceilings. Far from the
+  origin, slanted and rounded to f32, with any of the walls listed the other way round, without any one
+  of them, and with corners at NaN. Then the five functions that depend on it.
+- **New `tests/refusal.tcyr` (112).** An allocator refuses each request of each new constructor in turn,
+  alone and with all that follow, and counts what is out. What is built sounds like what the others
+  build, bit for bit.
+- `tests/goonj.fcyr` asks for the volume of its hostile rooms, too.
+- 45 of the 46 suites also pass on aarch64 under qemu and on Windows under wine. The other,
+  `tests/hardening.tcyr`, starts processes with `fork` and builds for x86_64 Linux only, as before.
+
+### Documentation
+
+- New ADR-0014 and ADR-0015. ADR-0004 has a note that points to the second.
+- Both issues move to `docs/development/issues/archived/`. The README's and the example's volume is
+  `room_geometry_volume`.
+
 ## [2.4.0] - 2026-12-24
 
 goonj moves to cyrius 6.7.24 and hisab 3.6.0. Atmospheric rays that turn come back down, dry

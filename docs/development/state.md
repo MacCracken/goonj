@@ -5,6 +5,13 @@
 
 ## Version
 
+**2.4.1** — two repairs that kiran asked for. A room's volume is what its walls enclose, and the
+reverberation functions use it, which departs from Rust 2.1.3 for closed rooms that aren't boxes
+([ADR-0014](../adr/0014-the-volume-that-the-walls-enclose.md)). What a game builds while it runs has
+constructors that take an `Allocator` and answer 0 when it refuses
+([ADR-0015](../adr/0015-constructors-that-answer-a-refusal.md)). No result moves for a box or an open
+room. Same pins, and the same floors for consumers.
+
 **2.4.0** — toolchain 6.7.18 → **6.7.24**, hisab 3.5.0 → **3.6.0**, sakshi 2.5.10 →
 **2.7.1**. Two results change, and both depart from Rust 2.1.3. A level or turning
 atmospheric ray follows the curvature of the air, so it comes back down, and a layer too
@@ -140,9 +147,9 @@ Its other artifacts moved first:
 | fmt   | ✅ clean (was FAIL / 23 files before the 2.0.1 re-canonicalisation) |
 | lint  | ✅ clean (was 29 line-length warnings in `tests/` before 2.1.2) |
 | docs  | ✅ complete (was 217 undocumented before 2.1.2) |
-| tests | ✅ 44 suites green (37 parity + hardening + allocation + integration + dwm_modal + namespace + 2 smoke) |
+| tests | ✅ 46 suites green (37 parity + hardening + allocation + refusal + room_volume + integration + dwm_modal + namespace + 2 smoke) |
 | namespace | ✅ no top-level goonj name is defined in the pinned stdlib (`scripts/check-namespace.sh`, 2.3.2) |
-| bench | ✅ 16 suites green |
+| bench | ✅ 17 suites green |
 
 `cyrius audit` **exits 0** as of 2.1.2, for the first time. It fails on any lint
 warning or undocumented public fn, so a non-zero exit is now a real signal. Note
@@ -186,8 +193,8 @@ suite is ported one-for-one from its module's Rust `#[test]` blocks, minus serde
 round-trips (no serde in Cyrius). **37 suites, 3689 assertions, all green.** Run
 one with `cyrius test tests/<module>.tcyr`.
 
-Seven suites sit outside that per-module set, bringing the totals to
-**44 suites / 3969 assertions**:
+Nine suites sit outside that per-module set, bringing the totals to
+**46 suites / 4131 assertions**:
 
 - **`hardening.tcyr`** (172) — every P-1 defect from the 2.0.2 sweep, the 2.0.3 IR
   sample-count contract, the 2.0.6 `f64_to` and NaN-vertex cases, the 2.1.3 sweep, the
@@ -200,6 +207,11 @@ Seven suites sit outside that per-module set, bringing the totals to
   the same bits inside an allocator scope whose memory is full of 0xA5 as outside one, and
   every vec of known length leaves no more behind than its own elements. 13 fail against
   2.3.2 on the same toolchain.
+- **`refusal.tcyr`** (112) — ADR-0015's constructors, with an allocator that refuses each request in
+  turn, alone and with all that follow. They answer 0 and keep nothing, and unrefused they build what
+  the constructors without `_a` do, bit for bit, though every block arrives full of 0xA5.
+- **`room_volume.tcyr`** (50) — ADR-0014's volumes, against rooms whose volume is known from geometry,
+  and the five functions that depend on it.
 - **`integration.tcyr`** (9) — the six cross-module tests from `rust-old/tests/integration.rs`,
   run against the shipped bundle.
 - **`dwm_modal.tcyr`** (4) — the DWM solver's only physics-correctness check
@@ -210,6 +222,10 @@ Seven suites sit outside that per-module set, bringing the totals to
   `goonj_logging_init` stays goonj's. The build prints one duplicate warning, for the name
   the suite defines twice on purpose. 5 of the first 11 fail against 2.3.1.
 - **`bundle.tcyr`**, **`goonj.tcyr`** — cross-layer and smoke.
+
+For 2.4.1 every suite but `hardening.tcyr` was also run on aarch64 under qemu and on Windows under
+wine: 45 passed on each. `hardening.tcyr` starts processes with `fork`, and builds for x86_64 Linux
+only.
 
 - **`tests/goonj.fcyr`** — 2,000 hostile cases across 13 target groups, with a fixed seed.
   It checks survival, not results, and fails any batch over 2 GiB resident. Run it with
@@ -226,7 +242,7 @@ Six parallel workflows landed 30 of the 37 modules; the rest were ported solo.
 Each batch was independently re-verified in main (tests + canonical-fmt diff +
 lint) — that integration gate is the real one, not the agents' self-checks.
 `logging` is real sakshi-backed logging, honouring `GOONJ_LOG` as the Rust
-original did. `ray` and `dwm` carry hot-path benchmarks; 16 `.bcyr` suites exist
+original did. `ray` and `dwm` carry hot-path benchmarks; 17 `.bcyr` suites exist
 in total, recorded by `scripts/bench-history.sh`.
 
 ## Dependencies
@@ -259,7 +275,7 @@ else reaches a consumer through hisab's own `# Requires` block. `sakshi` joined 
 
 ## Consumers
 
-**A consumer of goonj 2.4.0 needs cyrius ≥ 6.7.21**, for `vec_with_capacity`
+**A consumer of goonj 2.4.0 or 2.4.1 needs cyrius ≥ 6.7.21**, for `vec_with_capacity`
 ([ADR-0013](../adr/0013-known-lengths-and-zeroed-memory.md)), **and ≥ 6.7.23 with
 hisab 3.6.0**, whose f32 functions need it. Measured on pins from 6.7.18 to 6.7.24, with
 each hisab: below 6.7.23 hisab 3.6.0 does not compile; with 3.5.0, below 6.7.21, a program

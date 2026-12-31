@@ -275,6 +275,8 @@ fn _fz_group_ray() {
     _fz_keep(room_geometry_surface_area(AcousticRoom_geometry(room)));
     _fz_keep(room_geometry_total_absorption(AcousticRoom_geometry(room)));
     _fz_keep(room_geometry_volume_shoebox(AcousticRoom_geometry(room)));
+    _fz_keep(room_geometry_volume(AcousticRoom_geometry(room)));
+    _fz_keep(room_geometry_is_closed(AcousticRoom_geometry(room)));
     var beam = acoustic_beam_new(_fz_v3(), _fz_v3(), _fz_f());
     _fz_keep(beam_energy_band(beam, _fz_i()));
     var bp = trace_beam(beam, walls, _fz_n(4));

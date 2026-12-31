@@ -56,98 +56,147 @@ fn _delay_samples(d, c, sample_rate) {
     return samples;
 }
 
-# FDN config for a shoebox room: 8 delay lines whose lengths approximate
-# the room's modal round-trip times. Mirrors fdn_config_for_room.
-#must_use
-fn fdn_config_for_room(length, width, height, rt60, sample_rate) {
+# The eight delay lengths for a shoebox room, pushed to `out`, which has room for them:
+# round-trip times along each side and some between them. base_delays[0..8] from Rust.
+fn _fdn_room_lengths(out, length, width, height, sample_rate) {
     var c = speed_of_sound(f64_from(20));
-
-    # base_delays[0..8] from Rust (round-trip distances per dimension/combo).
-    var d0 = length;
-    var d1 = width;
-    var d2 = height;
     var d3 = f64_mul(f64_add(length, width), F64_HALF);
     var d4 = f64_mul(f64_add(length, height), F64_HALF);
     var d5 = f64_mul(f64_add(width, height), F64_HALF);
     var d6 = f64_div(f64_add(f64_add(length, width), height), f64_from(3));
     var d7 = goonj_fmax(goonj_fmax(length, width), height);
 
-    var delay_lengths = _vec_sized(8);
-    vec_push(delay_lengths, _delay_samples(d0, c, sample_rate));
-    vec_push(delay_lengths, _delay_samples(d1, c, sample_rate));
-    vec_push(delay_lengths, _delay_samples(d2, c, sample_rate));
-    vec_push(delay_lengths, _delay_samples(d3, c, sample_rate));
-    vec_push(delay_lengths, _delay_samples(d4, c, sample_rate));
-    vec_push(delay_lengths, _delay_samples(d5, c, sample_rate));
-    vec_push(delay_lengths, _delay_samples(d6, c, sample_rate));
-    vec_push(delay_lengths, _delay_samples(d7, c, sample_rate));
+    vec_push(out, _delay_samples(length, c, sample_rate));
+    vec_push(out, _delay_samples(width, c, sample_rate));
+    vec_push(out, _delay_samples(height, c, sample_rate));
+    vec_push(out, _delay_samples(d3, c, sample_rate));
+    vec_push(out, _delay_samples(d4, c, sample_rate));
+    vec_push(out, _delay_samples(d5, c, sample_rate));
+    vec_push(out, _delay_samples(d6, c, sample_rate));
+    vec_push(out, _delay_samples(d7, c, sample_rate));
+    return 0;
+}
 
-    var config = alloc(sizeof(FdnConfig));
+# The eight lengths' config; empty feedback_gains mean the gains follow from rt60.
+fn _fdn_config_fill(config, delay_lengths, feedback_gains, rt60, sample_rate) {
     FdnConfig_set_num_delays(config, 8);
     FdnConfig_set_delay_lengths(config, delay_lengths);
-    FdnConfig_set_feedback_gains(config, _vec_sized(0));
+    FdnConfig_set_feedback_gains(config, feedback_gains);
     FdnConfig_set_sample_rate(config, sample_rate);
     FdnConfig_set_target_rt60(config, rt60);
     return config;
 }
 
+# FDN config for a shoebox room: 8 delay lines whose lengths approximate
+# the room's modal round-trip times. Mirrors fdn_config_for_room.
+#must_use
+fn fdn_config_for_room(length, width, height, rt60, sample_rate) {
+    var delay_lengths = _vec_sized(8);
+    _fdn_room_lengths(delay_lengths, length, width, height, sample_rate);
+    return _fdn_config_fill(alloc(sizeof(FdnConfig)), delay_lengths, _vec_sized(0), rt60, sample_rate);
+}
+
+# fdn_config_for_room from the Allocator `al`, or 0 when it refuses, with nothing kept (ADR-0015).
+# fdn_config_free_a gives it back.
+#must_use
+fn fdn_config_for_room_a(al, length, width, height, rt60, sample_rate) {
+    var config = alloc_via(al, sizeof(FdnConfig));
+    if (config == 0) { return 0; }
+    var delay_lengths = vec_with_capacity_a(al, 8);
+    var feedback_gains = vec_with_capacity_a(al, 0);
+    _fdn_config_fill(config, delay_lengths, feedback_gains, rt60, sample_rate);
+    if (delay_lengths == 0 || feedback_gains == 0) {
+        fdn_config_free_a(al, config);
+        return 0;
+    }
+    _fdn_room_lengths(delay_lengths, length, width, height, sample_rate);
+    return config;
+}
+
+# Gives a config whose every part is from `al` back to it. An Fdn built from it stays good. 0 is
+# no config, and nothing to do.
+fn fdn_config_free_a(al, config) {
+    if (config == 0) { return 0; }
+    vec_free_a(al, FdnConfig_delay_lengths(config));
+    vec_free_a(al, FdnConfig_feedback_gains(config));
+    free_via(al, config);
+    return 0;
+}
+
 # ================================================================
 # fdn_new -- build an FDN from configuration.
 # ================================================================
+# How many lines a config makes: .take(n) on delay_lengths == min(n, dl_len).
+fn _fdn_lines(config) {
+    var n = FdnConfig_num_delays(config);
+    var dl_len = vec_len(FdnConfig_delay_lengths(config));
+    if (dl_len < n) { return dl_len; }
+    return n;
+}
+
+# Samples in line `i`: len.max(1) as in Rust. A hand-built config gets the same cap as a room's.
+fn _fdn_line_len(config, i) {
+    var len = vec_get(FdnConfig_delay_lengths(config), i);
+    if (len < 1) { return 1; }
+    if (len > FDN_MAX_DELAY_SAMPLES) { return FDN_MAX_DELAY_SAMPLES; }
+    return len;
+}
+
+# How many feedback gains there are: num_delays when the config supplies that many, else one for
+# each line, from RT60.
+fn _fdn_gain_count(config) {
+    var n = FdnConfig_num_delays(config);
+    if (vec_len(FdnConfig_feedback_gains(config)) >= n) { return n; }
+    return _fdn_lines(config);
+}
+
+# Pushes those gains to `out`, which has room for them. From RT60 a gain is
+# 10^(-3 * delay_time / RT60), with delay_time = len / max(sr, 1).
+fn _fdn_push_gains(out, config) {
+    var cfg_gains = FdnConfig_feedback_gains(config);
+    var count = _fdn_gain_count(config);
+    var k = 0;
+    if (vec_len(cfg_gains) >= FdnConfig_num_delays(config)) {
+        while (k < count) {
+            vec_push(out, vec_get(cfg_gains, k));
+            k = k + 1;
+        }
+        return 0;
+    }
+    var target_rt60 = FdnConfig_target_rt60(config);
+    var sr = FdnConfig_sample_rate(config);
+    if (sr < 1) { sr = 1; }
+    while (k < count) {
+        var glen = vec_get(FdnConfig_delay_lengths(config), k);
+        if (glen < 0) { glen = 0; }   # u32 in Rust
+        var delay_time = f64_div(f64_from(glen), f64_from(sr));
+        var gain = 0;
+        if (f64_gt(target_rt60, 0) == 1) {
+            var expo = f64_div(f64_mul(f64_neg(f64_from(3)), delay_time), target_rt60);
+            gain = f64_pow(f64_from(10), expo);
+        }
+        vec_push(out, gain);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# An FDN from its configuration. A refused allocation ends the process (ADR-0004): fdn_new_a
+# answers it.
 #must_use
 fn fdn_new(config) {
     var n = FdnConfig_num_delays(config);
-    var delay_lengths = FdnConfig_delay_lengths(config);
-    var dl_len = vec_len(delay_lengths);
-    var sample_rate = FdnConfig_sample_rate(config);
-    var target_rt60 = FdnConfig_target_rt60(config);
-    var cfg_gains = FdnConfig_feedback_gains(config);
+    var take = _fdn_lines(config);
 
-    # .take(n) on delay_lengths == min(n, dl_len).
-    var take = n;
-    if (dl_len < take) { take = dl_len; }
-
-    # delay_lines: vec![0.0; len.max(1)] per taken delay length. A hand-built config
-    # gets the same cap as a room's.
-    # Each is untouched pages, so a line costs address space until it is used (ADR-0003).
+    # Each line is untouched pages, so it costs address space until it is used (ADR-0003).
     var delay_lines = _vec_sized(take);
     var i = 0;
     while (i < take) {
-        var len = vec_get(delay_lengths, i);
-        if (len < 1) { len = 1; }
-        if (len > FDN_MAX_DELAY_SAMPLES) { len = FDN_MAX_DELAY_SAMPLES; }
-        vec_push(delay_lines, _vec_zeros(len));
+        vec_push(delay_lines, _vec_zeros(_fdn_line_len(config, i)));
         i = i + 1;
     }
-
-    # feedback_gains: use config gains if it supplies >= n; else from RT60.
-    var feedback_gains = 0;
-    if (vec_len(cfg_gains) >= n) {
-        feedback_gains = _vec_sized(n);
-        var k = 0;
-        while (k < n) {
-            vec_push(feedback_gains, vec_get(cfg_gains, k));
-            k = k + 1;
-        }
-    } else {
-        # gain = 10^(-3 * delay_time / RT60), delay_time = len / max(sr, 1).
-        feedback_gains = _vec_sized(take);
-        var sr = sample_rate;
-        if (sr < 1) { sr = 1; }
-        var g = 0;
-        while (g < take) {
-            var glen = vec_get(delay_lengths, g);
-            if (glen < 0) { glen = 0; }   # u32 in Rust
-            var delay_time = f64_div(f64_from(glen), f64_from(sr));
-            var gain = 0;
-            if (f64_gt(target_rt60, 0) == 1) {
-                var expo = f64_div(f64_mul(f64_neg(f64_from(3)), delay_time), target_rt60);
-                gain = f64_pow(f64_from(10), expo);
-            }
-            vec_push(feedback_gains, gain);
-            g = g + 1;
-        }
-    }
+    var feedback_gains = _vec_sized(_fdn_gain_count(config));
+    _fdn_push_gains(feedback_gains, config);
 
     # write_positions = vec![0; n], scratch = vec![0.0; n].
     var write_positions = _vec_zeros(n);
@@ -158,9 +207,73 @@ fn fdn_new(config) {
     Fdn_set_write_positions(fdn, write_positions);
     Fdn_set_feedback_gains(fdn, feedback_gains);
     Fdn_set_scratch(fdn, scratch);
-    Fdn_set_sample_rate(fdn, sample_rate);
+    Fdn_set_sample_rate(fdn, FdnConfig_sample_rate(config));
     Fdn_set_samples_written(fdn, 0);
     return fdn;
+}
+
+# Fills in what fdn_new_a has made an Fdn for. 0 as soon as `al` refuses something.
+#must_use
+fn _fdn_fill_a(al, fdn, config) {
+    var n = FdnConfig_num_delays(config);
+    if (n < 0) { n = 0; }
+    var take = _fdn_lines(config);
+    if (take < 0) { take = 0; }
+    var gains = _fdn_gain_count(config);
+    if (gains < 0) { gains = 0; }
+
+    Fdn_set_delay_lines(fdn, vec_with_capacity_a(al, take));
+    if (Fdn_delay_lines(fdn) == 0) { return 0; }
+    var i = 0;
+    while (i < take) {
+        var line = _vec_zeros_a(al, _fdn_line_len(config, i));
+        if (line == 0) { return 0; }
+        vec_push(Fdn_delay_lines(fdn), line);
+        i = i + 1;
+    }
+    Fdn_set_feedback_gains(fdn, vec_with_capacity_a(al, gains));
+    if (Fdn_feedback_gains(fdn) == 0) { return 0; }
+    _fdn_push_gains(Fdn_feedback_gains(fdn), config);
+    Fdn_set_write_positions(fdn, _vec_zeros_a(al, n));
+    if (Fdn_write_positions(fdn) == 0) { return 0; }
+    Fdn_set_scratch(fdn, _vec_zeros_a(al, n));
+    return Fdn_scratch(fdn) != 0;
+}
+
+# fdn_new from the Allocator `al`, or 0 when it refuses, with nothing kept (ADR-0015). A config of
+# 0, which a refused fdn_config_for_room_a is, gives 0 too. fdn_free_a gives it back. The lines are
+# written, so they are memory and not address space from the start.
+#must_use
+fn fdn_new_a(al, config) {
+    if (config == 0) { return 0; }
+    var fdn = alloc_via(al, sizeof(Fdn));
+    if (fdn == 0) { return 0; }
+    memset(fdn, 0, sizeof(Fdn));
+    Fdn_set_sample_rate(fdn, FdnConfig_sample_rate(config));
+    if (_fdn_fill_a(al, fdn, config) == 0) {
+        fdn_free_a(al, fdn);
+        return 0;
+    }
+    return fdn;
+}
+
+# Gives an Fdn of fdn_new_a's back to the `al` that it is from. 0 is none, and nothing to do.
+fn fdn_free_a(al, fdn) {
+    if (fdn == 0) { return 0; }
+    var lines = Fdn_delay_lines(fdn);
+    if (lines != 0) {
+        var i = 0;
+        while (i < vec_len(lines)) {
+            vec_free_a(al, vec_get(lines, i));
+            i = i + 1;
+        }
+    }
+    vec_free_a(al, lines);
+    vec_free_a(al, Fdn_write_positions(fdn));
+    vec_free_a(al, Fdn_feedback_gains(fdn));
+    vec_free_a(al, Fdn_scratch(fdn));
+    free_via(al, fdn);
+    return 0;
 }
 
 # ================================================================

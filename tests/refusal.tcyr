@@ -1,0 +1,287 @@
+# refusal.tcyr -- the constructors that answer when memory is refused (ADR-0015).
+#
+# Each `_a` constructor is built by an allocator that refuses its n-th request, for every n that it
+# makes, and by one that refuses everything from the n-th on. The answer has to be 0, with every
+# block given back once. Unrefused, it has to be what the constructor without `_a` builds, though
+# no block arrives clean.
+#
+# Run: cyrius test tests/refusal.tcyr
+#
+# Tests the SHIPPED bundle, as hardening.tcyr does.
+include "lib/hisab.cyr"
+include "lib/sakshi.cyr"
+include "dist/goonj.cyr"
+
+# ================================================================
+# An allocator that can say no, and knows what is out. Its blocks are 0xA5 when they go out and
+# 0x5A when they come back.
+# ================================================================
+var POOL_BYTES = 4194304;
+var _pool = 0;
+var _pool_at = 0;
+var _blocks: i64[1024];   # address, and size while it is out or 0 when it is back
+var _asked = 0;
+var _out = 0;
+var _wrong = 0;           # frees of what isn't out
+var _no_at = 0;           # the request that is refused, from 1 on; 0 for none
+var _no_more = 0;         # 1: and all after it
+
+fn _pool_alloc(state, size) {
+    _asked = _asked + 1;
+    if (_asked == _no_at) { return 0; }
+    if (_no_more == 1 && _no_at > 0 && _asked > _no_at) { return 0; }
+    var n = (size + 7) & (0 - 8);
+    if (size <= 0 || _asked > 512 || _pool_at + n > POOL_BYTES) { return 0; }
+    var p = _pool + _pool_at;
+    _pool_at = _pool_at + n;
+    memset(p, 0xA5, n);
+    _blocks[_asked * 2 - 2] = p;
+    _blocks[_asked * 2 - 1] = n;
+    _out = _out + 1;
+    return p;
+}
+fn _pool_realloc(state, old, old_size, new_size) {
+    _wrong = _wrong + 1;   # every size is known in advance
+    return 0;
+}
+fn _pool_free(state, p) {
+    for (var i = 0; i < _asked && i < 512; i = i + 1) {
+        if (_blocks[i * 2] == p && _blocks[i * 2 + 1] > 0) {
+            memset(p, 0x5A, _blocks[i * 2 + 1]);
+            _blocks[i * 2 + 1] = 0;
+            _out = _out - 1;
+            return 0;
+        }
+    }
+    _wrong = _wrong + 1;
+    return 0;
+}
+fn _pool_reset(state) {
+    _pool_at = 0;
+    _asked = 0;
+    _out = 0;
+    memset(&_blocks, 0, 8192);
+    return 0;
+}
+var _al = 0;
+# The next build starts with an empty pool and its `at`-th request refused.
+fn _refuse(at, more) {
+    _pool_reset(0);
+    _no_at = at;
+    _no_more = more;
+    return 0;
+}
+
+# `make` builds something from _al and `drop` gives it back.
+fn _every_refusal(name, make, drop) {
+    _refuse(0, 0);
+    var before = alloc_used();
+    var whole = fncall0(make);
+    var requests = _asked;
+    assert_neq(whole, 0, name);
+    assert_eq(_out, requests, "keeps every block it asked for");
+    fncall1(drop, whole);
+    assert_eq(_out, 0, "and gives them all back");
+    var answered = 0;
+    var kept = 0;
+    for (var more = 0; more < 2; more = more + 1) {
+        for (var at = 1; at <= requests; at = at + 1) {
+            _refuse(at, more);
+            if (fncall0(make) != 0) { answered = answered + 1; }
+            if (_out != 0) { kept = kept + 1; }
+        }
+    }
+    _refuse(0, 0);
+    assert_eq(answered, 0, "refused at any request it answers 0");
+    assert_eq(kept, 0, "and keeps nothing");
+    assert_eq(_wrong, 0, "no block goes back twice");
+    assert_eq(alloc_used(), before, "and nothing is taken from anywhere else");
+    return requests;
+}
+
+# ================================================================
+fn _tenth(n) { return f64_div(f64_from(n), f64_from(10)); }
+fn _config() { return fdn_config_for_room(f64_from(10), f64_from(8), f64_from(3), _tenth(15), 8000); }
+fn _config_a() { return fdn_config_for_room_a(_al, f64_from(10), f64_from(8), f64_from(3), _tenth(15), 8000); }
+fn _drop_config(c) { return fdn_config_free_a(_al, c); }
+var _made_of = 0;
+fn _fdn_a() { return fdn_new_a(_al, _made_of); }
+fn _drop_fdn(f) { return fdn_free_a(_al, f); }
+var _wood = 0;
+fn _box_a() { return room_geometry_shoebox_a(_al, f64_from(10), f64_from(8), f64_from(3), _wood); }
+fn _drop_box(g) { return room_geometry_free_a(_al, g); }
+var _corners = 0;
+var _facing = 0;
+fn _wall_a() { return wall_new_a(_al, _corners, _wood, _facing); }
+fn _drop_wall(w) { return free_via(_al, w); }
+
+# Whether two Fdns give the same bits for a click and 3,000 samples after it, and again after a
+# reset.
+fn _same_sound(a, b) {
+    var bad = 0;
+    for (var round = 0; round < 2; round = round + 1) {
+        for (var i = 0; i < 3000; i = i + 1) {
+            var x = 0;
+            if (i == 0) { x = F64_ONE; }
+            if (fdn_process_sample(a, x) != fdn_process_sample(b, x)) { bad = bad + 1; }
+        }
+        fdn_reset(a);
+        fdn_reset(b);
+    }
+    return bad == 0;
+}
+fn _built(n, lengths, gains, rate, rt60) {
+    var c = alloc(sizeof(FdnConfig));
+    FdnConfig_set_num_delays(c, n);
+    FdnConfig_set_delay_lengths(c, lengths);
+    FdnConfig_set_feedback_gains(c, gains);
+    FdnConfig_set_sample_rate(c, rate);
+    FdnConfig_set_target_rt60(c, rt60);
+    return c;
+}
+
+fn _echoes() {
+    test_group("fdn_config_for_room_a");
+    assert_eq(_every_refusal("is built", &_config_a, &_drop_config), 4, "a config and its vecs");
+    var c = _config_a();
+    var d = _config();
+    var bad = 0;
+    for (var i = 0; i < 8; i = i + 1) {
+        if (vec_get(FdnConfig_delay_lengths(c), i) != vec_get(FdnConfig_delay_lengths(d), i)) { bad = bad + 1; }
+    }
+    assert_eq(bad, 0, "the lengths of fdn_config_for_room");
+    assert_eq(vec_len(FdnConfig_feedback_gains(c)), 0, "no gains of its own");
+    assert_eq(FdnConfig_target_rt60(c), FdnConfig_target_rt60(d), "the same time");
+
+    test_group("fdn_new_a");
+    _made_of = d;
+    # The struct, a vec for the lines and two blocks for each, and three more vecs.
+    assert_eq(_every_refusal("is built", &_fdn_a, &_drop_fdn), 25, "every part is asked for");
+    assert(_same_sound(_fdn_a(), fdn_new(d)), "sounds like fdn_new's, bit for bit");
+    _refuse(0, 0);
+    c = _config_a();
+    var f = fdn_new_a(_al, c);
+    fdn_config_free_a(_al, c);
+    assert(_same_sound(f, fdn_new(d)), "and does without its config");
+    fdn_free_a(_al, f);
+    assert_eq(_out, 0, "whose blocks are back");
+    assert_eq(fdn_new_a(_al, 0), 0, "from a refused config it is 0");
+    assert_eq(fdn_free_a(_al, 0) + fdn_config_free_a(_al, 0) + _wrong, 0, "and 0 can be given back");
+
+    test_group("configs that nobody should write");
+    var lengths = vec_new();
+    vec_push(lengths, 100);
+    vec_push(lengths, 0);
+    vec_push(lengths, 0 - 7);
+    var gains = vec_new();
+    for (var g = 0; g < 5; g = g + 1) { vec_push(gains, _tenth(5 + g)); }
+    var odd: i64[7];
+    odd[0] = _built(3, lengths, gains, 8000, F64_ONE);
+    odd[1] = _built(5, lengths, gains, 8000, F64_ONE);
+    odd[2] = _built(5, lengths, vec_new(), 0, F64_ONE);
+    odd[3] = _built(2, lengths, vec_new(), 8000, 0);
+    odd[4] = _built(0, lengths, vec_new(), 8000, F64_ONE);
+    odd[5] = _built(0 - 3, lengths, gains, 8000, F64_ONE);
+    odd[6] = _built(4, vec_new(), vec_new(), 8000, F64_ONE);
+    for (var k = 0; k < 7; k = k + 1) {
+        _made_of = odd[k];
+        _every_refusal("is built", &_fdn_a, &_drop_fdn);
+        assert(_same_sound(_fdn_a(), fdn_new(odd[k])), "and sounds like fdn_new's");
+    }
+    _refuse(0, 0);
+    assert_eq(fdn_new_a(_al, _built(1 << 40, lengths, gains, 8000, F64_ONE)), 0, "more lines than a vec holds: 0");
+    vec_set(lengths, 1, 1 << 40);
+    assert_eq(fdn_new_a(_al, _built(3, lengths, gains, 8000, F64_ONE)), 0, "a line longer than the pool: 0");
+    assert_eq(_out + _wrong, 0, "with nothing kept");
+    return 0;
+}
+
+fn _same_corner(a, b) {
+    return HVec3_x(a) == HVec3_x(b) && HVec3_y(a) == HVec3_y(b) && HVec3_z(a) == HVec3_z(b);
+}
+fn _rooms() {
+    test_group("room_geometry_shoebox_a");
+    # The room and its list, and nine for each wall: itself, its list, four corners and a normal.
+    assert_eq(_every_refusal("is built", &_box_a, &_drop_box), 51, "every part is asked for");
+    var g = _box_a();
+    var h = room_geometry_shoebox(f64_from(10), f64_from(8), f64_from(3), _wood);
+    var bad = 0;
+    for (var i = 0; i < 6; i = i + 1) {
+        var a = vec_get(RoomGeometry_walls(g), i);
+        var b = vec_get(RoomGeometry_walls(h), i);
+        if (_same_corner(Wall_normal(a), Wall_normal(b)) == 0) { bad = bad + 1; }
+        if (Wall_material(a) != Wall_material(b)) { bad = bad + 1; }
+        for (var j = 0; j < 4; j = j + 1) {
+            if (_same_corner(vec_get(Wall_vertices(a), j), vec_get(Wall_vertices(b), j)) == 0) { bad = bad + 1; }
+        }
+    }
+    assert_eq(bad, 0, "has every corner of room_geometry_shoebox's, in its order");
+    assert_eq(room_geometry_volume(g), f64_from(240), "and its volume");
+    assert_eq(room_geometry_free_a(_al, 0) + wall_free_a(_al, 0) + _wrong, 0, "0 can be given back");
+
+    test_group("wall_new_a");
+    _corners = Wall_vertices(vec_get(RoomGeometry_walls(h), 5));
+    _facing = Wall_normal(vec_get(RoomGeometry_walls(h), 5));
+    assert_eq(_every_refusal("is built", &_wall_a, &_drop_wall), 1, "one block");
+    var w = _wall_a();
+    var inside = hvec3_new(f64_from(5), F64_ONE, f64_from(4));
+    var outside = hvec3_new(f64_from(15), F64_ONE, f64_from(4));
+    var walls = vec_new();
+    vec_push(walls, w);
+    assert_eq(is_occluded(inside, outside, walls), 1, "is between two places");
+    assert_eq(is_occluded(inside, hvec3_new(F64_ONE, F64_ONE, F64_ONE), walls), 0, "and not between others");
+    assert_eq(Wall_material(w), _wood, "has its material");
+    assert_eq(wall_new_a(_al, 0, _wood, _facing), 0, "without its corners it is 0");
+    assert_eq(wall_new_a(_al, _corners, _wood, 0), 0, "or without its normal");
+
+    # A wall whose parts come from the same place goes back whole.
+    _refuse(0, 0);
+    var verts = vec_with_capacity_a(_al, 3);
+    for (var c = 0; c < 3; c = c + 1) {
+        var v = alloc_via(_al, sizeof(HVec3));
+        HVec3_set_x(v, f64_from(c));
+        HVec3_set_y(v, f64_from(c * c));
+        HVec3_set_z(v, 0);
+        vec_push(verts, v);
+    }
+    var n = alloc_via(_al, sizeof(HVec3));
+    memset(n, 0, sizeof(HVec3));
+    wall_free_a(_al, wall_new_a(_al, verts, _wood, n));
+    assert_eq(_out + _wrong, 0, "wall_free_a gives back a wall with its corners and normal");
+    return 0;
+}
+
+# Once a room and its echo are there, a game goes on without asking for anything.
+fn _at_work() {
+    test_group("what works on them asks for nothing");
+    _refuse(0, 0);
+    var g = _box_a();
+    _made_of = _config_a();
+    var f = _fdn_a();
+    var from = hvec3_new(F64_ONE, F64_ONE, F64_ONE);
+    var to = hvec3_new(f64_from(15), F64_ONE, F64_ONE);
+    var asked = _asked;
+    var before = alloc_used();
+    var seconds = sabine_rt60(room_geometry_volume(g), room_geometry_total_absorption(g));
+    var area = room_geometry_surface_area(g);
+    var hidden = is_occluded(from, to, RoomGeometry_walls(g));
+    for (var i = 0; i < 1000; i = i + 1) { fdn_process_sample(f, F64_ONE); }
+    fdn_reset(f);
+    assert_eq(alloc_used() - before + _asked - asked, 0, "volume, area, echo time, what is between, and the echo");
+    assert_eq(area, f64_from(268), "a room of 268 m^2");
+    assert_eq(hidden, 1, "with a wall between in and out");
+    var want = sabine_rt60(f64_from(240), f64_mul(f64_from(268), average_absorption(_wood)));
+    assert_lt(f64_abs(f64_sub(seconds, want)), _tenth(1), "that echoes as long as Sabine says");
+    return 0;
+}
+
+alloc_init();
+_pool = alloc(POOL_BYTES);
+_al = allocator_new(&_pool_alloc, &_pool_realloc, &_pool_free, &_pool_reset, 0);
+_wood = acoustic_material_wood();
+_echoes();
+_rooms();
+_at_work();
+
+var rc = assert_summary();
+syscall(60, rc);

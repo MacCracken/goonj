@@ -34,3 +34,5 @@ Decisions about goonj — what we chose, the context, and the consequences we ac
 | [0011](0011-a-turning-ray-follows-the-curvature.md) | A level or turning ray follows the curvature | Accepted |
 | [0012](0012-dry-air-absorbs.md) | Dry air absorbs sound | Accepted |
 | [0013](0013-known-lengths-and-zeroed-memory.md) | Vecs of known length are allocated once, and zeros are made, not assumed | Accepted |
+| [0014](0014-the-volume-that-the-walls-enclose.md) | A room's volume is what its walls enclose | Accepted |
+| [0015](0015-constructors-that-answer-a-refusal.md) | Constructors that take an Allocator answer a refusal | Accepted |
